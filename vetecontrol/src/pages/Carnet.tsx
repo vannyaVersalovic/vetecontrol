@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
+import jsPDF from 'jspdf'
 
 export default function Carnet() {
   const { slug } = useParams()
@@ -16,15 +17,12 @@ export default function Carnet() {
         .select('*, clinicas(*)')
         .eq('slug', slug)
         .single()
-
       if (!m) { setLoading(false); return }
-
       const { data: a } = await supabase
         .from('atenciones')
         .select('*')
         .eq('mascota_id', m.id)
         .order('fecha', { ascending: false })
-
       setMascota(m)
       setClinica(m.clinicas)
       setAtenciones(a || [])
@@ -33,12 +31,118 @@ export default function Carnet() {
     cargar()
   }, [slug])
 
+  function generarCertificado() {
+    const doc = new jsPDF()
+    const verde = [15, 110, 86] as [number, number, number]
+    const gris = [168, 165, 160] as [number, number, number]
+
+    // Header verde
+    doc.setFillColor(...verde)
+    doc.rect(0, 0, 210, 45, 'F')
+    doc.setTextColor(255, 255, 255)
+    doc.setFontSize(9)
+    doc.text('VETECONTROL', 20, 14)
+    doc.setFontSize(20)
+    doc.setFont('helvetica', 'bold')
+    doc.text('Certificado de Vacunas', 20, 27)
+    doc.setFontSize(11)
+    doc.setFont('helvetica', 'normal')
+    doc.text(clinica?.nombre || '', 20, 37)
+
+    // Datos mascota
+    doc.setTextColor(26, 24, 20)
+    doc.setFontSize(16)
+    doc.setFont('helvetica', 'bold')
+    doc.text(mascota.nombre, 20, 60)
+    doc.setFont('helvetica', 'normal')
+    doc.setFontSize(11)
+    doc.setTextColor(...gris)
+    const detalles = [mascota.raza, mascota.sexo, mascota.especie].filter(Boolean).join(' · ')
+    doc.text(detalles, 20, 68)
+    if (mascota.fecha_nacimiento) {
+      doc.text(`Fecha de nacimiento: ${new Date(mascota.fecha_nacimiento).toLocaleDateString('es-CL')}`, 20, 75)
+    }
+
+    // Línea separadora
+    doc.setDrawColor(...verde)
+    doc.setLineWidth(0.5)
+    doc.line(20, 82, 190, 82)
+
+    // Título tabla
+    doc.setTextColor(...verde)
+    doc.setFontSize(10)
+    doc.setFont('helvetica', 'bold')
+    doc.text('REGISTRO DE VACUNAS Y ATENCIONES', 20, 92)
+
+    // Cabecera tabla
+    doc.setFillColor(232, 245, 240)
+    doc.rect(20, 96, 170, 8, 'F')
+    doc.setTextColor(26, 24, 20)
+    doc.setFontSize(9)
+    doc.text('Fecha', 22, 101)
+    doc.text('Tipo', 55, 101)
+    doc.text('Descripción', 95, 101)
+    doc.text('Veterinario', 155, 101)
+
+    // Filas
+    let y = 110
+    const vacunas = atenciones.filter(a =>
+      a.tipo?.toLowerCase().includes('vacun') || a.tipo?.toLowerCase().includes('desparasit')
+    )
+    const lista = vacunas.length > 0 ? vacunas : atenciones
+
+    lista.forEach((a, i) => {
+      if (y > 265) { doc.addPage(); y = 20 }
+      if (i % 2 === 0) {
+        doc.setFillColor(250, 250, 249)
+        doc.rect(20, y - 5, 170, 9, 'F')
+      }
+      doc.setTextColor(26, 24, 20)
+      doc.setFontSize(9)
+      doc.setFont('helvetica', 'normal')
+      const fecha = new Date(a.fecha).toLocaleDateString('es-CL')
+      doc.text(fecha, 22, y)
+      doc.text((a.tipo || '').substring(0, 18), 55, y)
+      doc.text((a.descripcion || '').substring(0, 28), 95, y)
+      doc.text((a.veterinario || '—').substring(0, 18), 155, y)
+      y += 9
+    })
+
+    if (lista.length === 0) {
+      doc.setTextColor(...gris)
+      doc.text('Sin atenciones registradas', 20, y)
+    }
+
+    // Datos clínica
+    y = Math.max(y + 15, 200)
+    doc.setDrawColor(...gris)
+    doc.setLineWidth(0.3)
+    doc.line(20, y, 190, y)
+    y += 8
+    doc.setFontSize(9)
+    doc.setTextColor(...gris)
+    doc.text(`Emitido por: ${clinica?.nombre || ''}`, 20, y)
+    if (clinica?.direccion) doc.text(clinica.direccion, 20, y + 6)
+    if (clinica?.telefono) doc.text(`Tel: ${clinica.telefono}`, 20, y + 12)
+    doc.text(`Fecha de emisión: ${new Date().toLocaleDateString('es-CL')}`, 130, y)
+
+    // Pie legal
+    doc.setFontSize(7)
+    doc.setTextColor(180, 180, 180)
+    doc.text(
+      'Los datos de esta ficha son de uso clínico exclusivo y están protegidos por la Ley 19.628 sobre protección de la vida privada.',
+      20, 282, { maxWidth: 170 }
+    )
+    doc.text('VeteControl no comparte ni comercializa información de mascotas ni de sus dueños.', 20, 287, { maxWidth: 170 })
+
+    doc.save(`certificado-vacunas-${mascota.nombre}.pdf`)
+  }
+
   if (loading) return (
     <div style={{display:'flex',alignItems:'center',justifyContent:'center',height:'100vh',fontFamily:'sans-serif',color:'#888'}}>
       Cargando...
     </div>
   )
-
   if (!mascota) return (
     <div style={{display:'flex',alignItems:'center',justifyContent:'center',height:'100vh',fontFamily:'sans-serif',color:'#888'}}>
       Mascota no encontrada 🐾
@@ -83,9 +187,7 @@ export default function Carnet() {
           <div style={{marginTop:52, background:'#FEF3E2', border:'1px solid rgba(184,92,0,0.18)', borderRadius:10, padding:'12px 14px', display:'flex', gap:10}}>
             <span style={{fontSize:16}}>⚠️</span>
             <div>
-              <div style={{fontSize:13, fontWeight:500, color:'#B85C00'}}>
-                Próxima visita en {diasParaProxima} días
-              </div>
+              <div style={{fontSize:13, fontWeight:500, color:'#B85C00'}}>Próxima visita en {diasParaProxima} días</div>
               <div style={{fontSize:12, color:'#8A4700', marginTop:2}}>{proxima.descripcion}</div>
             </div>
           </div>
@@ -131,6 +233,11 @@ export default function Carnet() {
           })}
         </div>
 
+        {/* BOTÓN PDF */}
+        <button onClick={generarCertificado} style={{display:'flex', alignItems:'center', justifyContent:'center', gap:8, background:'#1A1814', color:'#fff', border:'none', borderRadius:12, padding:'13px 24px', fontSize:14, fontWeight:600, width:'100%', marginTop:12, cursor:'pointer', fontFamily:'sans-serif', boxSizing:'border-box'}}>
+          📄 Descargar Certificado de Vacunas (PDF)
+        </button>
+
         {/* VETERINARIA */}
         {clinica && (
           <div style={{background:'#FDFCFA', border:'1px solid rgba(26,24,20,0.08)', borderRadius:16, marginTop:12, overflow:'hidden'}}>
@@ -149,16 +256,9 @@ export default function Carnet() {
                 </a>
               )}
             </div>
-
-            {/* BOTÓN WHATSAPP */}
             {telefonoWsp && (
               <div style={{padding:'0 16px 16px'}}>
-                
-                  <a href={`https://wa.me/${telefonoWsp}?text=${encodeURIComponent(`Hola, quiero agendar una hora para ${mascota.nombre}`)}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{display:'flex', alignItems:'center', justifyContent:'center', gap:8, background:'#25D366', color:'#fff', borderRadius:12, padding:'13px 24px', fontSize:14, fontWeight:600, textDecoration:'none', width:'100%', boxSizing:'border-box'}}
-                >
+                <a href={`https://wa.me/${telefonoWsp}?text=${encodeURIComponent(`Hola, quiero agendar una hora para ${mascota.nombre}`)}`} target="_blank" rel="noopener noreferrer" style={{display:'flex', alignItems:'center', justifyContent:'center', gap:8, background:'#25D366', color:'#fff', borderRadius:12, padding:'13px 24px', fontSize:14, fontWeight:600, textDecoration:'none', width:'100%', boxSizing:'border-box'}}>
                   <img src="https://upload.wikimedia.org/wikipedia/commons/6/6b/WhatsApp.svg" alt="WhatsApp" width={20} height={20} />
                   Pedir hora por WhatsApp
                 </a>
@@ -167,7 +267,14 @@ export default function Carnet() {
           </div>
         )}
 
-        <div style={{marginTop:32, textAlign:'center'}}>
+        {/* PIE LEGAL */}
+        <div style={{marginTop:24, background:'rgba(26,24,20,0.04)', borderRadius:10, padding:'12px 14px'}}>
+          <p style={{fontSize:10, color:'#A8A5A0', lineHeight:1.6, margin:0}}>
+            Los datos de esta ficha son de uso clínico exclusivo y están protegidos por la <strong>Ley 19.628</strong> sobre protección de la vida privada. VeteControl no comparte ni comercializa información de mascotas ni de sus dueños.
+          </p>
+        </div>
+
+        <div style={{marginTop:24, textAlign:'center'}}>
           <div style={{fontSize:11, fontWeight:500, letterSpacing:'0.16em', color:'#A8A5A0', textTransform:'uppercase'}}>VeteControl</div>
           <div style={{fontSize:11, color:'#A8A5A0', marginTop:4}}>vete.cl/{slug}</div>
         </div>

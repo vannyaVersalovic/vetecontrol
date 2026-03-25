@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
+import jsPDF from 'jspdf'
 
 type Vista = 'mascotas' | 'nueva-mascota' | 'editar-mascota' | 'nueva-atencion' | 'historial' | 'qr'
 
@@ -134,12 +135,120 @@ export default function Dashboard() {
     window.location.reload()
   }
 
+  function generarFichaClinica() {
+    if (!mascotaActiva) return
+    const doc = new jsPDF()
+    const verde = [15, 110, 86] as [number, number, number]
+    const gris = [168, 165, 160] as [number, number, number]
+    const oscuro = [26, 24, 20] as [number, number, number]
+
+    // Header
+    doc.setFillColor(...verde)
+    doc.rect(0, 0, 210, 50, 'F')
+    doc.setTextColor(255, 255, 255)
+    doc.setFontSize(9)
+    doc.setFont('helvetica', 'normal')
+    doc.text('VETECONTROL · FICHA CLÍNICA', 20, 14)
+    doc.setFontSize(22)
+    doc.setFont('helvetica', 'bold')
+    doc.text(clinica?.nombre || 'Veterinaria', 20, 29)
+    doc.setFontSize(10)
+    doc.setFont('helvetica', 'normal')
+    const infoClinica = [clinica?.direccion, clinica?.telefono].filter(Boolean).join(' · ')
+    if (infoClinica) doc.text(infoClinica, 20, 39)
+    doc.text(`Emitido: ${new Date().toLocaleDateString('es-CL')}`, 150, 39)
+
+    // Sección datos mascota
+    doc.setFillColor(232, 245, 240)
+    doc.rect(0, 50, 210, 38, 'F')
+    doc.setTextColor(...oscuro)
+    doc.setFontSize(18)
+    doc.setFont('helvetica', 'bold')
+    doc.text(mascotaActiva.nombre, 20, 65)
+    doc.setFont('helvetica', 'normal')
+    doc.setFontSize(10)
+    doc.setTextColor(...gris)
+    const fila1 = [mascotaActiva.especie, mascotaActiva.raza, mascotaActiva.sexo].filter(Boolean).join(' · ')
+    doc.text(fila1, 20, 74)
+    if (mascotaActiva.fecha_nacimiento) {
+      const edad = Math.floor((new Date().getTime() - new Date(mascotaActiva.fecha_nacimiento).getTime()) / 31557600000)
+      doc.text(`Nacimiento: ${new Date(mascotaActiva.fecha_nacimiento).toLocaleDateString('es-CL')} (${edad} años)`, 20, 81)
+    }
+    const ultimoPeso = atenciones.find(a => a.peso)
+    if (ultimoPeso) doc.text(`Último peso registrado: ${ultimoPeso.peso} kg`, 130, 74)
+
+    // Título historial
+    doc.setTextColor(...verde)
+    doc.setFontSize(10)
+    doc.setFont('helvetica', 'bold')
+    doc.text('HISTORIAL CLÍNICO COMPLETO', 20, 102)
+
+    // Cabecera tabla
+    doc.setFillColor(...verde)
+    doc.rect(20, 106, 170, 8, 'F')
+    doc.setTextColor(255, 255, 255)
+    doc.setFontSize(8)
+    doc.text('Fecha', 22, 111)
+    doc.text('Tipo', 52, 111)
+    doc.text('Descripción', 90, 111)
+    doc.text('Vet.', 148, 111)
+    doc.text('Peso', 172, 111)
+
+    // Filas atenciones
+    let y = 120
+    atenciones.forEach((a, i) => {
+      if (y > 265) { doc.addPage(); y = 20 }
+      if (i % 2 === 0) {
+        doc.setFillColor(250, 250, 249)
+        doc.rect(20, y - 5, 170, 9, 'F')
+      }
+      doc.setTextColor(...oscuro)
+      doc.setFontSize(8)
+      doc.setFont('helvetica', 'normal')
+      doc.text(new Date(a.fecha).toLocaleDateString('es-CL'), 22, y)
+      doc.text((a.tipo || '').substring(0, 20), 52, y)
+      doc.text((a.descripcion || '—').substring(0, 32), 90, y)
+      doc.text((a.veterinario || '—').substring(0, 14), 148, y)
+      doc.text(a.peso ? `${a.peso} kg` : '—', 172, y)
+      if (a.proxima_fecha) {
+        y += 5
+        doc.setTextColor(...verde)
+        doc.setFontSize(7)
+        doc.text(`→ Próxima: ${new Date(a.proxima_fecha).toLocaleDateString('es-CL')}`, 90, y)
+        doc.setTextColor(...oscuro)
+        doc.setFontSize(8)
+      }
+      y += 9
+    })
+
+    if (atenciones.length === 0) {
+      doc.setTextColor(...gris)
+      doc.text('Sin atenciones registradas', 20, y)
+      y += 10
+    }
+
+    // Pie legal
+    const pageHeight = doc.internal.pageSize.height
+    doc.setDrawColor(...gris)
+    doc.setLineWidth(0.3)
+    doc.line(20, pageHeight - 18, 190, pageHeight - 18)
+    doc.setFontSize(7)
+    doc.setTextColor(180, 180, 180)
+    doc.text(
+      'Los datos de esta ficha son de uso clínico exclusivo y están protegidos por la Ley 19.628 sobre protección de la vida privada. VeteControl no comparte ni comercializa información de mascotas ni de sus dueños.',
+      20, pageHeight - 12, { maxWidth: 170 }
+    )
+
+    doc.save(`ficha-clinica-${mascotaActiva.nombre}.pdf`)
+  }
+
   const inp: any = { width: '100%', padding: '10px 14px', border: '1px solid rgba(26,24,20,0.14)', borderRadius: 10, fontSize: 14, fontFamily: 'sans-serif', background: '#F5F2ED', outline: 'none', boxSizing: 'border-box' }
   const lbl: any = { fontSize: 12, fontWeight: 500, color: '#6B6760', display: 'block', marginBottom: 6 }
   const fld: any = { marginBottom: 14 }
   const btnVerde: any = { background: '#0F6E56', color: '#fff', border: 'none', borderRadius: 10, padding: '9px 16px', fontSize: 13, fontWeight: 500, cursor: 'pointer', fontFamily: 'sans-serif' }
   const btnClaro: any = { background: '#E8F5F0', color: '#0A4E3C', border: 'none', borderRadius: 8, padding: '7px 12px', fontSize: 12, fontWeight: 500, cursor: 'pointer', fontFamily: 'sans-serif' }
   const btnRojo: any = { background: '#FDECEA', color: '#C0392B', border: 'none', borderRadius: 8, padding: '7px 12px', fontSize: 12, fontWeight: 500, cursor: 'pointer', fontFamily: 'sans-serif' }
+  const btnOscuro: any = { background: '#1A1814', color: '#fff', border: 'none', borderRadius: 8, padding: '7px 12px', fontSize: 12, fontWeight: 500, cursor: 'pointer', fontFamily: 'sans-serif' }
 
   if (loading) return <div style={{ padding: 40, fontFamily: 'sans-serif', color: '#888' }}>Cargando...</div>
 
@@ -186,13 +295,11 @@ export default function Dashboard() {
                 <button onClick={() => { resetFormMascota(); setVista('nueva-mascota') }} style={btnVerde}>+ Nueva mascota</button>
               )}
             </div>
-
             {mascotas.length === 0 && (
               <div style={{ background: '#FDFCFA', border: '1px solid rgba(26,24,20,0.08)', borderRadius: 16, padding: 32, textAlign: 'center', color: '#A8A5A0', fontSize: 14 }}>
                 Aún no hay mascotas registradas
               </div>
             )}
-
             {mascotas.map(m => (
               <div key={m.id} style={{ background: '#FDFCFA', border: '1px solid rgba(26,24,20,0.08)', borderRadius: 16, padding: '14px 16px', marginBottom: 10 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -267,6 +374,7 @@ export default function Dashboard() {
                 <div style={{ fontSize: 18, fontWeight: 500 }}>Historial</div>
                 <div style={{ fontSize: 13, color: '#A8A5A0' }}>{mascotaActiva.emoji} {mascotaActiva.nombre}</div>
               </div>
+              <button onClick={generarFichaClinica} style={btnOscuro}>📄 PDF</button>
               {clinicaActiva() && (
                 <button onClick={() => { resetFormAtencion(); setVista('nueva-atencion') }} style={btnVerde}>+ Atención</button>
               )}
