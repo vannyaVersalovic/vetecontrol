@@ -286,6 +286,9 @@ export default function Dashboard() {
   const qrUrl = mascotaActiva ? `${window.location.origin}/carnet/${mascotaActiva.slug}` : ''
   const qrImgUrl = mascotaActiva ? `https://api.qrserver.com/v1/create-qr-code/?size=260x260&data=${encodeURIComponent(qrUrl)}` : ''
 
+  const stickers = clinica?.stickers_disponibles ?? 50
+  const stockBajo = stickers <= 10
+
   return (
     <div style={{ fontFamily: 'sans-serif', background: '#F5F2ED', minHeight: '100vh' }}>
 
@@ -337,6 +340,31 @@ export default function Dashboard() {
                 <button onClick={() => { resetFormMascota(); setVista('nueva-mascota') }} style={btnVerde}>+ Nueva mascota</button>
               )}
             </div>
+
+            {/* CONTADOR STICKERS QR */}
+            <div style={{
+              background: stockBajo ? '#FEF3E2' : '#FDFCFA',
+              border: `1px solid ${stockBajo ? 'rgba(184,92,0,0.18)' : 'rgba(26,24,20,0.08)'}`,
+              borderRadius: 12, padding: '12px 16px', marginBottom: 14,
+              display: 'flex', alignItems: 'center', justifyContent: 'space-between'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <span style={{ fontSize: 20 }}>🏷️</span>
+                <div>
+                  <div style={{ fontSize: 13, fontWeight: 500, color: '#1A1814' }}>Stickers QR disponibles</div>
+                  <div style={{ fontSize: 12, color: '#A8A5A0', marginTop: 2 }}>Para imprimir y pegar en collares</div>
+                </div>
+              </div>
+              <div style={{ textAlign: 'right' }}>
+                <div style={{ fontSize: 22, fontWeight: 600, color: stockBajo ? '#B85C00' : '#0F6E56' }}>
+                  {stickers}
+                </div>
+                {stockBajo && (
+                  <div style={{ fontSize: 11, color: '#B85C00', fontWeight: 500 }}>⚠️ Stock bajo</div>
+                )}
+              </div>
+            </div>
+
             {mascotas.length === 0 && (
               <div style={{ background: '#FDFCFA', border: '1px solid rgba(26,24,20,0.08)', borderRadius: 16, padding: 32, textAlign: 'center', color: '#A8A5A0', fontSize: 14 }}>
                 Aún no hay mascotas registradas
