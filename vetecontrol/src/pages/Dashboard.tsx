@@ -11,7 +11,6 @@ export default function Dashboard() {
   const [atenciones, setAtenciones] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
 
-  // Form mascota
   const [fNombre, setFNombre] = useState('')
   const [fRaza, setFRaza] = useState('')
   const [fSexo, setFSexo] = useState('macho')
@@ -19,7 +18,6 @@ export default function Dashboard() {
   const [fNacimiento, setFNacimiento] = useState('')
   const [fEmoji, setFEmoji] = useState('🐶')
 
-  // Form atención
   const [aTipo, setATipo] = useState('')
   const [aDesc, setADesc] = useState('')
   const [aPeso, setAPeso] = useState('')
@@ -28,6 +26,16 @@ export default function Dashboard() {
   const [aProxima, setAProxima] = useState('')
 
   useEffect(() => { cargarDatos() }, [])
+
+  function clinicaActiva() {
+    if (!clinica) return false
+    if (!clinica.activa) return false
+    if (clinica.suscripcion_hasta) {
+      const vence = new Date(clinica.suscripcion_hasta)
+      if (vence < new Date()) return false
+    }
+    return true
+  }
 
   async function cargarDatos() {
     const { data: { user } } = await supabase.auth.getUser()
@@ -152,6 +160,21 @@ export default function Dashboard() {
         </button>
       </div>
 
+      {/* BANNER SUSCRIPCIÓN */}
+      {!clinicaActiva() && (
+        <div style={{ background: '#FDECEA', borderBottom: '1px solid rgba(192,57,43,0.2)', padding: '12px 24px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+          <div>
+            <div style={{ fontSize: 13, fontWeight: 500, color: '#C0392B' }}>Suscripción vencida o inactiva</div>
+            <div style={{ fontSize: 12, color: '#922B21', marginTop: 2 }}>El carnet público sigue activo, pero no puedes agregar nuevas atenciones.</div>
+          </div>
+          <a href="https://wa.me/56912345678?text=Hola, quiero renovar mi suscripción VeteControl"
+            target="_blank" rel="noreferrer"
+            style={{ background: '#C0392B', color: '#fff', borderRadius: 8, padding: '8px 14px', fontSize: 12, fontWeight: 500, textDecoration: 'none', whiteSpace: 'nowrap' }}>
+            Renovar
+          </a>
+        </div>
+      )}
+
       <div style={{ padding: 16, maxWidth: 600, margin: '0 auto' }}>
 
         {/* ── LISTA MASCOTAS ── */}
@@ -159,7 +182,9 @@ export default function Dashboard() {
           <>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '20px 0 14px' }}>
               <div style={{ fontSize: 18, fontWeight: 500 }}>Mascotas</div>
-              <button onClick={() => { resetFormMascota(); setVista('nueva-mascota') }} style={btnVerde}>+ Nueva mascota</button>
+              {clinicaActiva() && (
+                <button onClick={() => { resetFormMascota(); setVista('nueva-mascota') }} style={btnVerde}>+ Nueva mascota</button>
+              )}
             </div>
 
             {mascotas.length === 0 && (
@@ -178,20 +203,22 @@ export default function Dashboard() {
                     <div style={{ fontSize: 11, color: '#0F6E56', marginTop: 4, fontFamily: 'monospace' }}>/{m.slug}</div>
                   </div>
                 </div>
-                {/* Acciones */}
                 <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
-                  <button onClick={() => { setMascotaActiva(m); resetFormAtencion(); setVista('nueva-atencion') }} style={btnVerde}>+ Atención</button>
+                  {clinicaActiva()
+                    ? <button onClick={() => { setMascotaActiva(m); resetFormAtencion(); setVista('nueva-atencion') }} style={btnVerde}>+ Atención</button>
+                    : <span style={{ fontSize: 11, color: '#C0392B', fontWeight: 500, padding: '7px 0' }}>Suscripción inactiva</span>
+                  }
                   <button onClick={() => abrirHistorial(m)} style={btnClaro}>Historial</button>
                   <button onClick={() => abrirQR(m)} style={btnClaro}>Ver QR</button>
-                  <button onClick={() => abrirEditar(m)} style={btnClaro}>Editar</button>
-                  <button onClick={() => eliminarMascota(m.id)} style={btnRojo}>Eliminar</button>
+                  {clinicaActiva() && <button onClick={() => abrirEditar(m)} style={btnClaro}>Editar</button>}
+                  {clinicaActiva() && <button onClick={() => eliminarMascota(m.id)} style={btnRojo}>Eliminar</button>}
                 </div>
               </div>
             ))}
           </>
         )}
 
-        {/* ── NUEVA MASCOTA ── */}
+        {/* ── NUEVA / EDITAR MASCOTA ── */}
         {(vista === 'nueva-mascota' || vista === 'editar-mascota') && (
           <div style={{ background: '#FDFCFA', border: '1px solid rgba(26,24,20,0.08)', borderRadius: 20, padding: 24, marginTop: 20 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 24 }}>
@@ -240,7 +267,9 @@ export default function Dashboard() {
                 <div style={{ fontSize: 18, fontWeight: 500 }}>Historial</div>
                 <div style={{ fontSize: 13, color: '#A8A5A0' }}>{mascotaActiva.emoji} {mascotaActiva.nombre}</div>
               </div>
-              <button onClick={() => { resetFormAtencion(); setVista('nueva-atencion') }} style={btnVerde}>+ Atención</button>
+              {clinicaActiva() && (
+                <button onClick={() => { resetFormAtencion(); setVista('nueva-atencion') }} style={btnVerde}>+ Atención</button>
+              )}
             </div>
 
             {atenciones.length === 0 && (
@@ -272,9 +301,11 @@ export default function Dashboard() {
                     </div>
                     {a.peso && <div style={{ fontSize: 13, color: '#A8A5A0', fontWeight: 500 }}>{a.peso} kg</div>}
                   </div>
-                  <div style={{ marginTop: 10, display: 'flex', justifyContent: 'flex-end' }}>
-                    <button onClick={() => eliminarAtencion(a.id)} style={btnRojo}>Eliminar</button>
-                  </div>
+                  {clinicaActiva() && (
+                    <div style={{ marginTop: 10, display: 'flex', justifyContent: 'flex-end' }}>
+                      <button onClick={() => eliminarAtencion(a.id)} style={btnRojo}>Eliminar</button>
+                    </div>
+                  )}
                 </div>
               )
             })}
@@ -328,16 +359,13 @@ export default function Dashboard() {
                 <div style={{ fontSize: 13, color: '#A8A5A0' }}>{mascotaActiva.emoji} {mascotaActiva.nombre}</div>
               </div>
             </div>
-
             <div style={{ background: '#fff', border: '1px solid rgba(26,24,20,0.08)', borderRadius: 16, padding: 24, display: 'inline-block', marginBottom: 20 }}>
               <img src={qrImgUrl} alt="QR" style={{ width: 220, height: 220, display: 'block' }} />
             </div>
-
             <div style={{ fontSize: 13, color: '#6B6760', marginBottom: 6 }}>URL del carnet</div>
             <div style={{ fontSize: 12, fontFamily: 'monospace', color: '#0F6E56', background: '#E8F5F0', borderRadius: 8, padding: '8px 14px', marginBottom: 20, wordBreak: 'break-all' }}>
               {qrUrl}
             </div>
-
             <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
               <a href={qrImgUrl} download={`qr-${mascotaActiva.slug}.png`} style={{ ...btnVerde, textDecoration: 'none', display: 'inline-block' }}>
                 Descargar QR
@@ -346,7 +374,6 @@ export default function Dashboard() {
                 Ver carnet
               </a>
             </div>
-
             <div style={{ marginTop: 20, fontSize: 12, color: '#A8A5A0', lineHeight: 1.6 }}>
               Imprime este QR y pégalo en el collar o carnet físico de {mascotaActiva.nombre}.
             </div>
