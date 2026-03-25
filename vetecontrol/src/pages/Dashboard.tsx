@@ -1,0 +1,359 @@
+import { useEffect, useState } from 'react'
+import { supabase } from '../lib/supabase'
+
+type Vista = 'mascotas' | 'nueva-mascota' | 'editar-mascota' | 'nueva-atencion' | 'historial' | 'qr'
+
+export default function Dashboard() {
+  const [mascotas, setMascotas] = useState<any[]>([])
+  const [clinica, setClinica] = useState<any>(null)
+  const [vista, setVista] = useState<Vista>('mascotas')
+  const [mascotaActiva, setMascotaActiva] = useState<any>(null)
+  const [atenciones, setAtenciones] = useState<any[]>([])
+  const [loading, setLoading] = useState(true)
+
+  // Form mascota
+  const [fNombre, setFNombre] = useState('')
+  const [fRaza, setFRaza] = useState('')
+  const [fSexo, setFSexo] = useState('macho')
+  const [fEspecie, setFEspecie] = useState('perro')
+  const [fNacimiento, setFNacimiento] = useState('')
+  const [fEmoji, setFEmoji] = useState('🐶')
+
+  // Form atención
+  const [aTipo, setATipo] = useState('')
+  const [aDesc, setADesc] = useState('')
+  const [aPeso, setAPeso] = useState('')
+  const [aFecha, setAFecha] = useState(new Date().toISOString().split('T')[0])
+  const [aVet, setAVet] = useState('')
+  const [aProxima, setAProxima] = useState('')
+
+  useEffect(() => { cargarDatos() }, [])
+
+  async function cargarDatos() {
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) return
+    const { data: c } = await supabase.from('clinicas').select('*').eq('user_id', user.id).single()
+    setClinica(c)
+    if (c) {
+      const { data: m } = await supabase.from('mascotas').select('*').eq('clinica_id', c.id).order('created_at', { ascending: false })
+      setMascotas(m || [])
+    }
+    setLoading(false)
+  }
+
+  async function cargarAtenciones(mascotaId: string) {
+    const { data } = await supabase.from('atenciones').select('*').eq('mascota_id', mascotaId).order('fecha', { ascending: false })
+    setAtenciones(data || [])
+  }
+
+  async function crearMascota(e: any) {
+    e.preventDefault()
+    const slug = fNombre.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '')
+    await supabase.from('mascotas').insert({
+      nombre: fNombre, raza: fRaza, sexo: fSexo, especie: fEspecie,
+      fecha_nacimiento: fNacimiento || null, emoji: fEmoji,
+      slug: `${slug}-${Date.now().toString(36)}`, clinica_id: clinica.id
+    })
+    resetFormMascota()
+    setVista('mascotas')
+    cargarDatos()
+  }
+
+  async function editarMascota(e: any) {
+    e.preventDefault()
+    await supabase.from('mascotas').update({
+      nombre: fNombre, raza: fRaza, sexo: fSexo, especie: fEspecie,
+      fecha_nacimiento: fNacimiento || null, emoji: fEmoji
+    }).eq('id', mascotaActiva.id)
+    setVista('mascotas')
+    cargarDatos()
+  }
+
+  async function eliminarMascota(id: string) {
+    if (!confirm('¿Eliminar esta mascota y todas sus atenciones?')) return
+    await supabase.from('mascotas').delete().eq('id', id)
+    cargarDatos()
+  }
+
+  async function crearAtencion(e: any) {
+    e.preventDefault()
+    await supabase.from('atenciones').insert({
+      mascota_id: mascotaActiva.id, tipo: aTipo, descripcion: aDesc,
+      peso: aPeso ? parseFloat(aPeso) : null, fecha: aFecha,
+      veterinario: aVet || null, proxima_fecha: aProxima || null
+    })
+    resetFormAtencion()
+    setVista('historial')
+    cargarAtenciones(mascotaActiva.id)
+  }
+
+  async function eliminarAtencion(id: string) {
+    if (!confirm('¿Eliminar esta atención?')) return
+    await supabase.from('atenciones').delete().eq('id', id)
+    cargarAtenciones(mascotaActiva.id)
+    cargarDatos()
+  }
+
+  function resetFormMascota() {
+    setFNombre(''); setFRaza(''); setFNacimiento(''); setFSexo('macho'); setFEspecie('perro'); setFEmoji('🐶')
+  }
+
+  function resetFormAtencion() {
+    setATipo(''); setADesc(''); setAPeso(''); setAVet(''); setAProxima('')
+    setAFecha(new Date().toISOString().split('T')[0])
+  }
+
+  function abrirEditar(m: any) {
+    setMascotaActiva(m)
+    setFNombre(m.nombre); setFRaza(m.raza || ''); setFSexo(m.sexo || 'macho')
+    setFEspecie(m.especie || 'perro'); setFNacimiento(m.fecha_nacimiento || ''); setFEmoji(m.emoji || '🐶')
+    setVista('editar-mascota')
+  }
+
+  function abrirHistorial(m: any) {
+    setMascotaActiva(m)
+    cargarAtenciones(m.id)
+    setVista('historial')
+  }
+
+  function abrirQR(m: any) {
+    setMascotaActiva(m)
+    setVista('qr')
+  }
+
+  async function cerrarSesion() {
+    await supabase.auth.signOut()
+    window.location.reload()
+  }
+
+  const inp: any = { width: '100%', padding: '10px 14px', border: '1px solid rgba(26,24,20,0.14)', borderRadius: 10, fontSize: 14, fontFamily: 'sans-serif', background: '#F5F2ED', outline: 'none', boxSizing: 'border-box' }
+  const lbl: any = { fontSize: 12, fontWeight: 500, color: '#6B6760', display: 'block', marginBottom: 6 }
+  const fld: any = { marginBottom: 14 }
+  const btnVerde: any = { background: '#0F6E56', color: '#fff', border: 'none', borderRadius: 10, padding: '9px 16px', fontSize: 13, fontWeight: 500, cursor: 'pointer', fontFamily: 'sans-serif' }
+  const btnClaro: any = { background: '#E8F5F0', color: '#0A4E3C', border: 'none', borderRadius: 8, padding: '7px 12px', fontSize: 12, fontWeight: 500, cursor: 'pointer', fontFamily: 'sans-serif' }
+  const btnRojo: any = { background: '#FDECEA', color: '#C0392B', border: 'none', borderRadius: 8, padding: '7px 12px', fontSize: 12, fontWeight: 500, cursor: 'pointer', fontFamily: 'sans-serif' }
+
+  if (loading) return <div style={{ padding: 40, fontFamily: 'sans-serif', color: '#888' }}>Cargando...</div>
+
+  const qrUrl = mascotaActiva ? `${window.location.origin}/carnet/${mascotaActiva.slug}` : ''
+  const qrImgUrl = mascotaActiva ? `https://api.qrserver.com/v1/create-qr-code/?size=260x260&data=${encodeURIComponent(qrUrl)}` : ''
+
+  return (
+    <div style={{ fontFamily: 'sans-serif', background: '#F5F2ED', minHeight: '100vh' }}>
+
+      {/* TOPBAR */}
+      <div style={{ background: '#0F6E56', padding: '16px 24px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div style={{ cursor: 'pointer' }} onClick={() => setVista('mascotas')}>
+          <div style={{ fontSize: 11, letterSpacing: '0.18em', color: 'rgba(255,255,255,0.55)', textTransform: 'uppercase', fontWeight: 500 }}>VeteControl</div>
+          <div style={{ fontSize: 16, color: '#fff', fontWeight: 500, marginTop: 2 }}>{clinica?.nombre || 'Mi clínica'}</div>
+        </div>
+        <button onClick={cerrarSesion} style={{ background: 'rgba(255,255,255,0.12)', color: '#fff', border: '1px solid rgba(255,255,255,0.2)', borderRadius: 8, padding: '7px 14px', fontSize: 12, cursor: 'pointer', fontFamily: 'sans-serif' }}>
+          Salir
+        </button>
+      </div>
+
+      <div style={{ padding: 16, maxWidth: 600, margin: '0 auto' }}>
+
+        {/* ── LISTA MASCOTAS ── */}
+        {vista === 'mascotas' && (
+          <>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '20px 0 14px' }}>
+              <div style={{ fontSize: 18, fontWeight: 500 }}>Mascotas</div>
+              <button onClick={() => { resetFormMascota(); setVista('nueva-mascota') }} style={btnVerde}>+ Nueva mascota</button>
+            </div>
+
+            {mascotas.length === 0 && (
+              <div style={{ background: '#FDFCFA', border: '1px solid rgba(26,24,20,0.08)', borderRadius: 16, padding: 32, textAlign: 'center', color: '#A8A5A0', fontSize: 14 }}>
+                Aún no hay mascotas registradas
+              </div>
+            )}
+
+            {mascotas.map(m => (
+              <div key={m.id} style={{ background: '#FDFCFA', border: '1px solid rgba(26,24,20,0.08)', borderRadius: 16, padding: '14px 16px', marginBottom: 10 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                  <div style={{ fontSize: 28 }}>{m.emoji || '🐾'}</div>
+                  <div style={{ flex: 1 }}>
+                    <div style={{ fontSize: 15, fontWeight: 500 }}>{m.nombre}</div>
+                    <div style={{ fontSize: 12, color: '#A8A5A0', marginTop: 2 }}>{m.raza} · {m.sexo}</div>
+                    <div style={{ fontSize: 11, color: '#0F6E56', marginTop: 4, fontFamily: 'monospace' }}>/{m.slug}</div>
+                  </div>
+                </div>
+                {/* Acciones */}
+                <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
+                  <button onClick={() => { setMascotaActiva(m); resetFormAtencion(); setVista('nueva-atencion') }} style={btnVerde}>+ Atención</button>
+                  <button onClick={() => abrirHistorial(m)} style={btnClaro}>Historial</button>
+                  <button onClick={() => abrirQR(m)} style={btnClaro}>Ver QR</button>
+                  <button onClick={() => abrirEditar(m)} style={btnClaro}>Editar</button>
+                  <button onClick={() => eliminarMascota(m.id)} style={btnRojo}>Eliminar</button>
+                </div>
+              </div>
+            ))}
+          </>
+        )}
+
+        {/* ── NUEVA MASCOTA ── */}
+        {(vista === 'nueva-mascota' || vista === 'editar-mascota') && (
+          <div style={{ background: '#FDFCFA', border: '1px solid rgba(26,24,20,0.08)', borderRadius: 20, padding: 24, marginTop: 20 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 24 }}>
+              <button onClick={() => setVista('mascotas')} style={{ background: 'none', border: 'none', fontSize: 20, cursor: 'pointer' }}>←</button>
+              <div style={{ fontSize: 18, fontWeight: 500 }}>{vista === 'editar-mascota' ? `Editar · ${mascotaActiva?.nombre}` : 'Nueva mascota'}</div>
+            </div>
+            <form onSubmit={vista === 'editar-mascota' ? editarMascota : crearMascota}>
+              <div style={fld}><label style={lbl}>Nombre</label><input style={inp} value={fNombre} onChange={e => setFNombre(e.target.value)} required /></div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 14 }}>
+                <div><label style={lbl}>Especie</label>
+                  <select style={inp} value={fEspecie} onChange={e => setFEspecie(e.target.value)}>
+                    <option>perro</option><option>gato</option><option>otro</option>
+                  </select>
+                </div>
+                <div><label style={lbl}>Sexo</label>
+                  <select style={inp} value={fSexo} onChange={e => setFSexo(e.target.value)}>
+                    <option value="macho">Macho</option><option value="hembra">Hembra</option>
+                  </select>
+                </div>
+              </div>
+              <div style={fld}><label style={lbl}>Raza</label><input style={inp} value={fRaza} onChange={e => setFRaza(e.target.value)} /></div>
+              <div style={fld}><label style={lbl}>Fecha de nacimiento</label><input type="date" style={inp} value={fNacimiento} onChange={e => setFNacimiento(e.target.value)} /></div>
+              <div style={fld}><label style={lbl}>Emoji</label>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  {['🐶', '🐱', '🐰', '🐹', '🦜', '🐠', '🐾'].map(em => (
+                    <button type="button" key={em} onClick={() => setFEmoji(em)}
+                      style={{ fontSize: 24, background: fEmoji === em ? '#E8F5F0' : 'transparent', border: fEmoji === em ? '2px solid #0F6E56' : '2px solid transparent', borderRadius: 8, padding: 4, cursor: 'pointer' }}>
+                      {em}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <button type="submit" style={{ ...btnVerde, width: '100%', padding: 12, fontSize: 14, marginTop: 8 }}>
+                {vista === 'editar-mascota' ? 'Guardar cambios' : 'Guardar mascota'}
+              </button>
+            </form>
+          </div>
+        )}
+
+        {/* ── HISTORIAL ── */}
+        {vista === 'historial' && mascotaActiva && (
+          <>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, margin: '20px 0 14px' }}>
+              <button onClick={() => setVista('mascotas')} style={{ background: 'none', border: 'none', fontSize: 20, cursor: 'pointer' }}>←</button>
+              <div style={{ flex: 1 }}>
+                <div style={{ fontSize: 18, fontWeight: 500 }}>Historial</div>
+                <div style={{ fontSize: 13, color: '#A8A5A0' }}>{mascotaActiva.emoji} {mascotaActiva.nombre}</div>
+              </div>
+              <button onClick={() => { resetFormAtencion(); setVista('nueva-atencion') }} style={btnVerde}>+ Atención</button>
+            </div>
+
+            {atenciones.length === 0 && (
+              <div style={{ background: '#FDFCFA', border: '1px solid rgba(26,24,20,0.08)', borderRadius: 16, padding: 32, textAlign: 'center', color: '#A8A5A0', fontSize: 14 }}>
+                Sin atenciones registradas
+              </div>
+            )}
+
+            {atenciones.map((a, i) => {
+              const f = new Date(a.fecha)
+              return (
+                <div key={i} style={{ background: '#FDFCFA', border: '1px solid rgba(26,24,20,0.08)', borderRadius: 16, padding: '14px 16px', marginBottom: 10 }}>
+                  <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
+                    <div style={{ textAlign: 'center', minWidth: 36 }}>
+                      <div style={{ fontSize: 20, lineHeight: 1 }}>{f.getDate()}</div>
+                      <div style={{ fontSize: 10, color: '#A8A5A0', fontWeight: 500, letterSpacing: '0.05em' }}>
+                        {f.toLocaleString('es-CL', { month: 'short' }).toUpperCase()}
+                      </div>
+                    </div>
+                    <div style={{ flex: 1 }}>
+                      <div style={{ fontSize: 14, fontWeight: 500 }}>{a.tipo}</div>
+                      {a.descripcion && <div style={{ fontSize: 12, color: '#6B6760', marginTop: 3 }}>{a.descripcion}</div>}
+                      {a.veterinario && <div style={{ fontSize: 11, color: '#A8A5A0', marginTop: 4 }}>{a.veterinario}</div>}
+                      {a.proxima_fecha && (
+                        <div style={{ fontSize: 11, color: '#0F6E56', marginTop: 4 }}>
+                          Próxima: {new Date(a.proxima_fecha).toLocaleDateString('es-CL')}
+                        </div>
+                      )}
+                    </div>
+                    {a.peso && <div style={{ fontSize: 13, color: '#A8A5A0', fontWeight: 500 }}>{a.peso} kg</div>}
+                  </div>
+                  <div style={{ marginTop: 10, display: 'flex', justifyContent: 'flex-end' }}>
+                    <button onClick={() => eliminarAtencion(a.id)} style={btnRojo}>Eliminar</button>
+                  </div>
+                </div>
+              )
+            })}
+          </>
+        )}
+
+        {/* ── NUEVA ATENCIÓN ── */}
+        {vista === 'nueva-atencion' && mascotaActiva && (
+          <div style={{ background: '#FDFCFA', border: '1px solid rgba(26,24,20,0.08)', borderRadius: 20, padding: 24, marginTop: 20 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
+              <button onClick={() => setVista('historial')} style={{ background: 'none', border: 'none', fontSize: 20, cursor: 'pointer' }}>←</button>
+              <div>
+                <div style={{ fontSize: 18, fontWeight: 500 }}>Nueva atención</div>
+                <div style={{ fontSize: 13, color: '#A8A5A0' }}>{mascotaActiva.emoji} {mascotaActiva.nombre}</div>
+              </div>
+            </div>
+            <form onSubmit={crearAtencion}>
+              <div style={fld}><label style={lbl}>Fecha</label><input type="date" style={inp} value={aFecha} onChange={e => setAFecha(e.target.value)} required /></div>
+              <div style={fld}><label style={lbl}>Tipo de atención</label>
+                <select style={inp} value={aTipo} onChange={e => setATipo(e.target.value)} required>
+                  <option value="">Seleccionar...</option>
+                  <option>Vacunación anual</option>
+                  <option>Control preventivo</option>
+                  <option>Desparasitario</option>
+                  <option>Consulta médica</option>
+                  <option>Cirugía</option>
+                  <option>Examen</option>
+                  <option>Otro</option>
+                </select>
+              </div>
+              <div style={fld}><label style={lbl}>Descripción</label>
+                <textarea style={{ ...inp, resize: 'vertical', minHeight: 80 }} value={aDesc} onChange={e => setADesc(e.target.value)} />
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 14 }}>
+                <div><label style={lbl}>Peso (kg)</label><input type="number" step="0.1" style={inp} value={aPeso} onChange={e => setAPeso(e.target.value)} /></div>
+                <div><label style={lbl}>Veterinario</label><input style={inp} value={aVet} onChange={e => setAVet(e.target.value)} /></div>
+              </div>
+              <div style={fld}><label style={lbl}>Próxima visita (opcional)</label><input type="date" style={inp} value={aProxima} onChange={e => setAProxima(e.target.value)} /></div>
+              <button type="submit" style={{ ...btnVerde, width: '100%', padding: 12, fontSize: 14, marginTop: 8 }}>Guardar atención</button>
+            </form>
+          </div>
+        )}
+
+        {/* ── QR ── */}
+        {vista === 'qr' && mascotaActiva && (
+          <div style={{ background: '#FDFCFA', border: '1px solid rgba(26,24,20,0.08)', borderRadius: 20, padding: 24, marginTop: 20, textAlign: 'center' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 24 }}>
+              <button onClick={() => setVista('mascotas')} style={{ background: 'none', border: 'none', fontSize: 20, cursor: 'pointer' }}>←</button>
+              <div style={{ textAlign: 'left' }}>
+                <div style={{ fontSize: 18, fontWeight: 500 }}>Código QR</div>
+                <div style={{ fontSize: 13, color: '#A8A5A0' }}>{mascotaActiva.emoji} {mascotaActiva.nombre}</div>
+              </div>
+            </div>
+
+            <div style={{ background: '#fff', border: '1px solid rgba(26,24,20,0.08)', borderRadius: 16, padding: 24, display: 'inline-block', marginBottom: 20 }}>
+              <img src={qrImgUrl} alt="QR" style={{ width: 220, height: 220, display: 'block' }} />
+            </div>
+
+            <div style={{ fontSize: 13, color: '#6B6760', marginBottom: 6 }}>URL del carnet</div>
+            <div style={{ fontSize: 12, fontFamily: 'monospace', color: '#0F6E56', background: '#E8F5F0', borderRadius: 8, padding: '8px 14px', marginBottom: 20, wordBreak: 'break-all' }}>
+              {qrUrl}
+            </div>
+
+            <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
+              <a href={qrImgUrl} download={`qr-${mascotaActiva.slug}.png`} style={{ ...btnVerde, textDecoration: 'none', display: 'inline-block' }}>
+                Descargar QR
+              </a>
+              <a href={qrUrl} target="_blank" rel="noreferrer" style={{ ...btnClaro, textDecoration: 'none', display: 'inline-block' }}>
+                Ver carnet
+              </a>
+            </div>
+
+            <div style={{ marginTop: 20, fontSize: 12, color: '#A8A5A0', lineHeight: 1.6 }}>
+              Imprime este QR y pégalo en el collar o carnet físico de {mascotaActiva.nombre}.
+            </div>
+          </div>
+        )}
+
+      </div>
+    </div>
+  )
+}
