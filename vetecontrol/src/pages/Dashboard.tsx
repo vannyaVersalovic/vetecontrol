@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import jsPDF from 'jspdf'
 
-type Vista = 'mascotas' | 'nueva-mascota' | 'editar-mascota' | 'nueva-atencion' | 'historial' | 'qr'
+type Vista = 'mascotas' | 'nueva-mascota' | 'editar-mascota' | 'nueva-atencion' | 'historial' | 'qr' | 'clinica'
 
 export default function Dashboard() {
   const [mascotas, setMascotas] = useState<any[]>([])
@@ -25,6 +25,13 @@ export default function Dashboard() {
   const [aFecha, setAFecha] = useState(new Date().toISOString().split('T')[0])
   const [aVet, setAVet] = useState('')
   const [aProxima, setAProxima] = useState('')
+
+  const [cNombre, setCNombre] = useState('')
+  const [cTelefono, setCTelefono] = useState('')
+  const [cDireccion, setCDireccion] = useState('')
+  const [cLogoUrl, setCLogoUrl] = useState('')
+  const [subiendoLogo, setSubiendoLogo] = useState(false)
+  const [guardandoClinica, setGuardandoClinica] = useState(false)
 
   useEffect(() => { cargarDatos() }, [])
 
@@ -130,6 +137,40 @@ export default function Dashboard() {
     setVista('qr')
   }
 
+  function abrirClinica() {
+    setCNombre(clinica?.nombre || '')
+    setCTelefono(clinica?.telefono || '')
+    setCDireccion(clinica?.direccion || '')
+    setCLogoUrl(clinica?.logo_url || '')
+    setVista('clinica')
+  }
+
+  async function subirLogo(file: File) {
+    setSubiendoLogo(true)
+    const ext = file.name.split('.').pop()
+    const fileName = `${clinica.id}.${ext}`
+    const { error } = await supabase.storage.from('logos').upload(fileName, file, { upsert: true })
+    if (!error) {
+      const { data } = supabase.storage.from('logos').getPublicUrl(fileName)
+      setCLogoUrl(data.publicUrl)
+    }
+    setSubiendoLogo(false)
+  }
+
+  async function guardarClinica(e: any) {
+    e.preventDefault()
+    setGuardandoClinica(true)
+    await supabase.from('clinicas').update({
+      nombre: cNombre,
+      telefono: cTelefono,
+      direccion: cDireccion,
+      logo_url: cLogoUrl || null
+    }).eq('id', clinica.id)
+    await cargarDatos()
+    setGuardandoClinica(false)
+    setVista('mascotas')
+  }
+
   async function cerrarSesion() {
     await supabase.auth.signOut()
     window.location.reload()
@@ -142,7 +183,6 @@ export default function Dashboard() {
     const gris = [168, 165, 160] as [number, number, number]
     const oscuro = [26, 24, 20] as [number, number, number]
 
-    // Header
     doc.setFillColor(...verde)
     doc.rect(0, 0, 210, 50, 'F')
     doc.setTextColor(255, 255, 255)
@@ -158,7 +198,6 @@ export default function Dashboard() {
     if (infoClinica) doc.text(infoClinica, 20, 39)
     doc.text(`Emitido: ${new Date().toLocaleDateString('es-CL')}`, 150, 39)
 
-    // Sección datos mascota
     doc.setFillColor(232, 245, 240)
     doc.rect(0, 50, 210, 38, 'F')
     doc.setTextColor(...oscuro)
@@ -177,13 +216,11 @@ export default function Dashboard() {
     const ultimoPeso = atenciones.find(a => a.peso)
     if (ultimoPeso) doc.text(`Último peso registrado: ${ultimoPeso.peso} kg`, 130, 74)
 
-    // Título historial
     doc.setTextColor(...verde)
     doc.setFontSize(10)
     doc.setFont('helvetica', 'bold')
     doc.text('HISTORIAL CLÍNICO COMPLETO', 20, 102)
 
-    // Cabecera tabla
     doc.setFillColor(...verde)
     doc.rect(20, 106, 170, 8, 'F')
     doc.setTextColor(255, 255, 255)
@@ -194,7 +231,6 @@ export default function Dashboard() {
     doc.text('Vet.', 148, 111)
     doc.text('Peso', 172, 111)
 
-    // Filas atenciones
     let y = 120
     atenciones.forEach((a, i) => {
       if (y > 265) { doc.addPage(); y = 20 }
@@ -224,20 +260,15 @@ export default function Dashboard() {
     if (atenciones.length === 0) {
       doc.setTextColor(...gris)
       doc.text('Sin atenciones registradas', 20, y)
-      y += 10
     }
 
-    // Pie legal
     const pageHeight = doc.internal.pageSize.height
     doc.setDrawColor(...gris)
     doc.setLineWidth(0.3)
     doc.line(20, pageHeight - 18, 190, pageHeight - 18)
     doc.setFontSize(7)
     doc.setTextColor(180, 180, 180)
-    doc.text(
-      'Los datos de esta ficha son de uso clínico exclusivo y están protegidos por la Ley 19.628 sobre protección de la vida privada. VeteControl no comparte ni comercializa información de mascotas ni de sus dueños.',
-      20, pageHeight - 12, { maxWidth: 170 }
-    )
+    doc.text('Los datos de esta ficha son de uso clínico exclusivo y están protegidos por la Ley 19.628 sobre protección de la vida privada. VeteControl no comparte ni comercializa información de mascotas ni de sus dueños.', 20, pageHeight - 12, { maxWidth: 170 })
 
     doc.save(`ficha-clinica-${mascotaActiva.nombre}.pdf`)
   }
@@ -260,13 +291,24 @@ export default function Dashboard() {
 
       {/* TOPBAR */}
       <div style={{ background: '#0F6E56', padding: '16px 24px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <div style={{ cursor: 'pointer' }} onClick={() => setVista('mascotas')}>
-          <div style={{ fontSize: 11, letterSpacing: '0.18em', color: 'rgba(255,255,255,0.55)', textTransform: 'uppercase', fontWeight: 500 }}>VeteControl</div>
-          <div style={{ fontSize: 16, color: '#fff', fontWeight: 500, marginTop: 2 }}>{clinica?.nombre || 'Mi clínica'}</div>
+        <div style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 12 }} onClick={() => setVista('mascotas')}>
+          {clinica?.logo_url
+            ? <img src={clinica.logo_url} alt="logo" style={{ width: 36, height: 36, borderRadius: 8, objectFit: 'cover', border: '2px solid rgba(255,255,255,0.3)' }} />
+            : null
+          }
+          <div>
+            <div style={{ fontSize: 11, letterSpacing: '0.18em', color: 'rgba(255,255,255,0.55)', textTransform: 'uppercase', fontWeight: 500 }}>VeteControl</div>
+            <div style={{ fontSize: 16, color: '#fff', fontWeight: 500, marginTop: 2 }}>{clinica?.nombre || 'Mi clínica'}</div>
+          </div>
         </div>
-        <button onClick={cerrarSesion} style={{ background: 'rgba(255,255,255,0.12)', color: '#fff', border: '1px solid rgba(255,255,255,0.2)', borderRadius: 8, padding: '7px 14px', fontSize: 12, cursor: 'pointer', fontFamily: 'sans-serif' }}>
-          Salir
-        </button>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button onClick={abrirClinica} style={{ background: 'rgba(255,255,255,0.12)', color: '#fff', border: '1px solid rgba(255,255,255,0.2)', borderRadius: 8, padding: '7px 14px', fontSize: 12, cursor: 'pointer', fontFamily: 'sans-serif' }}>
+            ⚙️ Mi clínica
+          </button>
+          <button onClick={cerrarSesion} style={{ background: 'rgba(255,255,255,0.12)', color: '#fff', border: '1px solid rgba(255,255,255,0.2)', borderRadius: 8, padding: '7px 14px', fontSize: 12, cursor: 'pointer', fontFamily: 'sans-serif' }}>
+            Salir
+          </button>
+        </div>
       </div>
 
       {/* BANNER SUSCRIPCIÓN */}
@@ -325,6 +367,61 @@ export default function Dashboard() {
           </>
         )}
 
+        {/* ── MI CLÍNICA ── */}
+        {vista === 'clinica' && (
+          <div style={{ background: '#FDFCFA', border: '1px solid rgba(26,24,20,0.08)', borderRadius: 20, padding: 24, marginTop: 20 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 24 }}>
+              <button onClick={() => setVista('mascotas')} style={{ background: 'none', border: 'none', fontSize: 20, cursor: 'pointer' }}>←</button>
+              <div style={{ fontSize: 18, fontWeight: 500 }}>Mi clínica</div>
+            </div>
+
+            {/* Preview logo */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 24, padding: '16px', background: '#F5F2ED', borderRadius: 12 }}>
+              <div style={{ width: 72, height: 72, borderRadius: 16, background: '#E8F5F0', border: '2px solid rgba(15,110,86,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', flexShrink: 0 }}>
+                {cLogoUrl
+                  ? <img src={cLogoUrl} alt="logo" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                  : <span style={{ fontSize: 32 }}>🏥</span>
+                }
+              </div>
+              <div style={{ flex: 1 }}>
+                <div style={{ fontSize: 13, fontWeight: 500, color: '#1A1814', marginBottom: 6 }}>Logo de la clínica</div>
+                <div style={{ fontSize: 12, color: '#A8A5A0', marginBottom: 10 }}>Aparecerá en el carnet público de cada mascota</div>
+                <label style={{ display: 'inline-block', background: '#0F6E56', color: '#fff', borderRadius: 8, padding: '7px 14px', fontSize: 12, fontWeight: 500, cursor: 'pointer' }}>
+                  {subiendoLogo ? 'Subiendo...' : '📷 Subir logo'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    style={{ display: 'none' }}
+                    disabled={subiendoLogo}
+                    onChange={e => { if (e.target.files?.[0]) subirLogo(e.target.files[0]) }}
+                  />
+                </label>
+                {cLogoUrl && (
+                  <button onClick={() => setCLogoUrl('')} style={{ ...btnRojo, marginLeft: 8 }}>Quitar logo</button>
+                )}
+              </div>
+            </div>
+
+            <form onSubmit={guardarClinica}>
+              <div style={fld}>
+                <label style={lbl}>Nombre de la clínica</label>
+                <input style={inp} value={cNombre} onChange={e => setCNombre(e.target.value)} required />
+              </div>
+              <div style={fld}>
+                <label style={lbl}>Teléfono</label>
+                <input style={inp} value={cTelefono} onChange={e => setCTelefono(e.target.value)} placeholder="+56912345678" />
+              </div>
+              <div style={fld}>
+                <label style={lbl}>Dirección</label>
+                <input style={inp} value={cDireccion} onChange={e => setCDireccion(e.target.value)} />
+              </div>
+              <button type="submit" style={{ ...btnVerde, width: '100%', padding: 12, fontSize: 14, marginTop: 8 }} disabled={guardandoClinica}>
+                {guardandoClinica ? 'Guardando...' : 'Guardar cambios'}
+              </button>
+            </form>
+          </div>
+        )}
+
         {/* ── NUEVA / EDITAR MASCOTA ── */}
         {(vista === 'nueva-mascota' || vista === 'editar-mascota') && (
           <div style={{ background: '#FDFCFA', border: '1px solid rgba(26,24,20,0.08)', borderRadius: 20, padding: 24, marginTop: 20 }}>
@@ -379,13 +476,11 @@ export default function Dashboard() {
                 <button onClick={() => { resetFormAtencion(); setVista('nueva-atencion') }} style={btnVerde}>+ Atención</button>
               )}
             </div>
-
             {atenciones.length === 0 && (
               <div style={{ background: '#FDFCFA', border: '1px solid rgba(26,24,20,0.08)', borderRadius: 16, padding: 32, textAlign: 'center', color: '#A8A5A0', fontSize: 14 }}>
                 Sin atenciones registradas
               </div>
             )}
-
             {atenciones.map((a, i) => {
               const f = new Date(a.fecha)
               return (

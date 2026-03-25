@@ -245,7 +245,12 @@ export default function Carnet() {
               Tu veterinaria
             </div>
             <div style={{display:'flex', alignItems:'center', gap:12, padding:'14px 16px'}}>
-              <div style={{width:44, height:44, borderRadius:12, background:'#E8F5F0', display:'flex', alignItems:'center', justifyContent:'center', fontSize:20, flexShrink:0}}>🏥</div>
+              <div style={{width:44, height:44, borderRadius:12, background:'#E8F5F0', display:'flex', alignItems:'center', justifyContent:'center', fontSize:20, flexShrink:0, overflow:'hidden'}}>
+                {clinica.logo_url
+                  ? <img src={clinica.logo_url} alt={clinica.nombre} style={{width:'100%', height:'100%', objectFit:'cover'}} />
+                  : '🏥'
+              }
+          </div>
               <div style={{flex:1}}>
                 <div style={{fontSize:14, fontWeight:500}}>{clinica.nombre}</div>
                 <div style={{fontSize:12, color:'#A8A5A0', marginTop:2}}>{clinica.direccion}</div>
