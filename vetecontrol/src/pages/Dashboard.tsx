@@ -33,6 +33,12 @@ export default function Dashboard() {
   const [subiendoLogo, setSubiendoLogo] = useState(false)
   const [guardandoClinica, setGuardandoClinica] = useState(false)
 
+  const [nuevaPass, setNuevaPass] = useState('')
+  const [confirmarPass, setConfirmarPass] = useState('')
+  const [errorPass, setErrorPass] = useState('')
+  const [exitoPass, setExitoPass] = useState(false)
+  const [cambiandoPass, setCambiandoPass] = useState(false)
+
   useEffect(() => { cargarDatos() }, [])
 
   function clinicaActiva() {
@@ -142,6 +148,10 @@ export default function Dashboard() {
     setCTelefono(clinica?.telefono || '')
     setCDireccion(clinica?.direccion || '')
     setCLogoUrl(clinica?.logo_url || '')
+    setNuevaPass('')
+    setConfirmarPass('')
+    setErrorPass('')
+    setExitoPass(false)
     setVista('clinica')
   }
 
@@ -169,6 +179,30 @@ export default function Dashboard() {
     await cargarDatos()
     setGuardandoClinica(false)
     setVista('mascotas')
+  }
+
+  async function cambiarPassword(e: any) {
+    e.preventDefault()
+    setErrorPass('')
+    setExitoPass(false)
+    if (nuevaPass.length < 6) {
+      setErrorPass('La contraseña debe tener al menos 6 caracteres')
+      return
+    }
+    if (nuevaPass !== confirmarPass) {
+      setErrorPass('Las contraseñas no coinciden')
+      return
+    }
+    setCambiandoPass(true)
+    const { error } = await supabase.auth.updateUser({ password: nuevaPass })
+    if (error) {
+      setErrorPass('No se pudo cambiar la contraseña. Intenta de nuevo.')
+    } else {
+      setExitoPass(true)
+      setNuevaPass('')
+      setConfirmarPass('')
+    }
+    setCambiandoPass(false)
   }
 
   async function cerrarSesion() {
@@ -430,6 +464,7 @@ export default function Dashboard() {
               </div>
             </div>
 
+            {/* Datos clínica */}
             <form onSubmit={guardarClinica}>
               <div style={fld}>
                 <label style={lbl}>Nombre de la clínica</label>
@@ -445,6 +480,44 @@ export default function Dashboard() {
               </div>
               <button type="submit" style={{ ...btnVerde, width: '100%', padding: 12, fontSize: 14, marginTop: 8 }} disabled={guardandoClinica}>
                 {guardandoClinica ? 'Guardando...' : 'Guardar cambios'}
+              </button>
+            </form>
+
+            {/* Separador */}
+            <div style={{ borderTop: '1px solid rgba(26,24,20,0.08)', margin: '28px 0' }} />
+
+            {/* Cambiar contraseña */}
+            <div style={{ fontSize: 14, fontWeight: 500, color: '#1A1814', marginBottom: 16 }}>🔒 Cambiar contraseña</div>
+            <form onSubmit={cambiarPassword}>
+              <div style={fld}>
+                <label style={lbl}>Nueva contraseña</label>
+                <input
+                  type="password" style={inp}
+                  value={nuevaPass} onChange={e => setNuevaPass(e.target.value)}
+                  placeholder="Mínimo 6 caracteres"
+                  required
+                />
+              </div>
+              <div style={fld}>
+                <label style={lbl}>Confirmar contraseña</label>
+                <input
+                  type="password" style={inp}
+                  value={confirmarPass} onChange={e => setConfirmarPass(e.target.value)}
+                  placeholder="Repite la contraseña"
+                  required
+                />
+              </div>
+              {errorPass && (
+                <div style={{ fontSize: 13, color: '#C0392B', marginBottom: 12 }}>{errorPass}</div>
+              )}
+              {exitoPass && (
+                <div style={{ fontSize: 13, color: '#0F6E56', background: '#E8F5F0', borderRadius: 8, padding: '10px 14px', marginBottom: 12 }}>
+                  ✅ Contraseña actualizada correctamente
+                </div>
+              )}
+              <button type="submit" disabled={cambiandoPass}
+                style={{ ...btnOscuro, width: '100%', padding: 12, fontSize: 14, borderRadius: 10, opacity: cambiandoPass ? 0.7 : 1 }}>
+                {cambiandoPass ? 'Actualizando...' : 'Actualizar contraseña'}
               </button>
             </form>
           </div>
