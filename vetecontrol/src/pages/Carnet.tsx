@@ -50,6 +50,9 @@ export default function Carnet() {
   const diasParaProxima = proxima
     ? Math.ceil((new Date(proxima.proxima_fecha).getTime() - hoy.getTime()) / 86400000)
     : null
+  const telefonoWsp = clinica?.telefono
+    ? clinica.telefono.replace(/\+/g, '').replace(/\s/g, '').replace(/[^0-9]/g, '')
+    : null
 
   return (
     <div style={{fontFamily:'sans-serif', background:'#F5F2ED', minHeight:'100vh', paddingBottom:60}}>
@@ -146,6 +149,21 @@ export default function Carnet() {
                 </a>
               )}
             </div>
+
+            {/* BOTÓN WHATSAPP */}
+            {telefonoWsp && (
+              <div style={{padding:'0 16px 16px'}}>
+                
+                  <a href={`https://wa.me/${telefonoWsp}?text=${encodeURIComponent(`Hola, quiero agendar una hora para ${mascota.nombre}`)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{display:'flex', alignItems:'center', justifyContent:'center', gap:8, background:'#25D366', color:'#fff', borderRadius:12, padding:'13px 24px', fontSize:14, fontWeight:600, textDecoration:'none', width:'100%', boxSizing:'border-box'}}
+                >
+                  <img src="https://upload.wikimedia.org/wikipedia/commons/6/6b/WhatsApp.svg" alt="WhatsApp" width={20} height={20} />
+                  Pedir hora por WhatsApp
+                </a>
+              </div>
+            )}
           </div>
         )}
 
