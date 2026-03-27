@@ -50,22 +50,40 @@ export default function Carnet() {
   async function reportarUbicacion() {
     if (!navigator.geolocation) { setGpsEstado('error'); return }
     setGpsEstado('cargando')
+
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
         const { latitude, longitude } = pos.coords
-        const { error } = await supabase.from('avisos_perdida').insert({
-          mascota_id: mascota.id,
-          latitud: latitude,
-          longitud: longitude,
-          mensaje: mensajeGps || null
+
+      // 1. Guardar en Supabase
+      const { error } = await supabase.from('avisos_perdida').insert({
+        mascota_id: mascota.id,
+        latitud: latitude,
+        longitud: longitude,
+        mensaje: mensajeGps || null
+      })
+      if (error) { setGpsEstado('error'); return }
+
+      // 2. Notificar al dueño por WhatsApp si tiene CallMeBot
+      if (mascota.telefono_dueno && mascota.callmebot_apikey) {
+        await supabase.functions.invoke('notificar-dueno', {
+          body: {
+            telefono: mascota.telefono_dueno,
+            apikey: mascota.callmebot_apikey,
+            nombre: mascota.nombre,
+            latitud: latitude,
+            longitud: longitude,
+            mensaje: mensajeGps || null
+          }
         })
-        if (error) { setGpsEstado('error'); return }
-        setGpsEstado('enviado')
-      },
-      () => setGpsEstado('error'),
-      { enableHighAccuracy: true, timeout: 10000 }
-    )
-  }
+      }
+
+      setGpsEstado('enviado')
+    },
+    () => setGpsEstado('error'),
+    { enableHighAccuracy: true, timeout: 10000 }
+  )
+}
 
   function generarCertificado() {
     const doc = new jsPDF()

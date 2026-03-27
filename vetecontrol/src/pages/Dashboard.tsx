@@ -18,6 +18,8 @@ export default function Dashboard() {
   const [fEspecie, setFEspecie] = useState('perro')
   const [fNacimiento, setFNacimiento] = useState('')
   const [fEmoji, setFEmoji] = useState('🐶')
+  const [fTelDueno, setFTelDueno] = useState('')
+  const [fCallmebotKey, setFCallmebotKey] = useState('')
 
   const [aTipo, setATipo] = useState('')
   const [aDesc, setADesc] = useState('')
@@ -74,7 +76,9 @@ export default function Dashboard() {
     await supabase.from('mascotas').insert({
       nombre: fNombre, raza: fRaza, sexo: fSexo, especie: fEspecie,
       fecha_nacimiento: fNacimiento || null, emoji: fEmoji,
-      slug: `${slug}-${Date.now().toString(36)}`, clinica_id: clinica.id
+      slug: `${slug}-${Date.now().toString(36)}`, clinica_id: clinica.id,
+      telefono_dueno: fTelDueno || null,
+      callmebot_apikey: fCallmebotKey || null
     })
     resetFormMascota()
     setVista('mascotas')
@@ -85,7 +89,9 @@ export default function Dashboard() {
     e.preventDefault()
     await supabase.from('mascotas').update({
       nombre: fNombre, raza: fRaza, sexo: fSexo, especie: fEspecie,
-      fecha_nacimiento: fNacimiento || null, emoji: fEmoji
+      fecha_nacimiento: fNacimiento || null, emoji: fEmoji,
+      telefono_dueno: fTelDueno || null,
+      callmebot_apikey: fCallmebotKey || null
     }).eq('id', mascotaActiva.id)
     setVista('mascotas')
     cargarDatos()
@@ -117,7 +123,8 @@ export default function Dashboard() {
   }
 
   function resetFormMascota() {
-    setFNombre(''); setFRaza(''); setFNacimiento(''); setFSexo('macho'); setFEspecie('perro'); setFEmoji('🐶')
+    setFNombre(''); setFRaza(''); setFNacimiento(''); setFSexo('macho')
+    setFEspecie('perro'); setFEmoji('🐶'); setFTelDueno(''); setFCallmebotKey('')
   }
 
   function resetFormAtencion() {
@@ -128,7 +135,9 @@ export default function Dashboard() {
   function abrirEditar(m: any) {
     setMascotaActiva(m)
     setFNombre(m.nombre); setFRaza(m.raza || ''); setFSexo(m.sexo || 'macho')
-    setFEspecie(m.especie || 'perro'); setFNacimiento(m.fecha_nacimiento || ''); setFEmoji(m.emoji || '🐶')
+    setFEspecie(m.especie || 'perro'); setFNacimiento(m.fecha_nacimiento || '')
+    setFEmoji(m.emoji || '🐶'); setFTelDueno(m.telefono_dueno || '')
+    setFCallmebotKey(m.callmebot_apikey || '')
     setVista('editar-mascota')
   }
 
@@ -148,10 +157,7 @@ export default function Dashboard() {
     setCTelefono(clinica?.telefono || '')
     setCDireccion(clinica?.direccion || '')
     setCLogoUrl(clinica?.logo_url || '')
-    setNuevaPass('')
-    setConfirmarPass('')
-    setErrorPass('')
-    setExitoPass(false)
+    setNuevaPass(''); setConfirmarPass(''); setErrorPass(''); setExitoPass(false)
     setVista('clinica')
   }
 
@@ -171,10 +177,7 @@ export default function Dashboard() {
     e.preventDefault()
     setGuardandoClinica(true)
     await supabase.from('clinicas').update({
-      nombre: cNombre,
-      telefono: cTelefono,
-      direccion: cDireccion,
-      logo_url: cLogoUrl || null
+      nombre: cNombre, telefono: cTelefono, direccion: cDireccion, logo_url: cLogoUrl || null
     }).eq('id', clinica.id)
     await cargarDatos()
     setGuardandoClinica(false)
@@ -183,25 +186,13 @@ export default function Dashboard() {
 
   async function cambiarPassword(e: any) {
     e.preventDefault()
-    setErrorPass('')
-    setExitoPass(false)
-    if (nuevaPass.length < 6) {
-      setErrorPass('La contraseña debe tener al menos 6 caracteres')
-      return
-    }
-    if (nuevaPass !== confirmarPass) {
-      setErrorPass('Las contraseñas no coinciden')
-      return
-    }
+    setErrorPass(''); setExitoPass(false)
+    if (nuevaPass.length < 6) { setErrorPass('La contraseña debe tener al menos 6 caracteres'); return }
+    if (nuevaPass !== confirmarPass) { setErrorPass('Las contraseñas no coinciden'); return }
     setCambiandoPass(true)
     const { error } = await supabase.auth.updateUser({ password: nuevaPass })
-    if (error) {
-      setErrorPass('No se pudo cambiar la contraseña. Intenta de nuevo.')
-    } else {
-      setExitoPass(true)
-      setNuevaPass('')
-      setConfirmarPass('')
-    }
+    if (error) { setErrorPass('No se pudo cambiar la contraseña. Intenta de nuevo.') }
+    else { setExitoPass(true); setNuevaPass(''); setConfirmarPass('') }
     setCambiandoPass(false)
   }
 
@@ -319,7 +310,6 @@ export default function Dashboard() {
 
   const qrUrl = mascotaActiva ? `${window.location.origin}/carnet/${mascotaActiva.slug}` : ''
   const qrImgUrl = mascotaActiva ? `https://api.qrserver.com/v1/create-qr-code/?size=260x260&data=${encodeURIComponent(qrUrl)}` : ''
-
   const stickers = clinica?.stickers_disponibles ?? 50
   const stockBajo = stickers <= 10
 
@@ -390,12 +380,8 @@ export default function Dashboard() {
                 </div>
               </div>
               <div style={{ textAlign: 'right' }}>
-                <div style={{ fontSize: 22, fontWeight: 600, color: stockBajo ? '#B85C00' : '#0F6E56' }}>
-                  {stickers}
-                </div>
-                {stockBajo && (
-                  <div style={{ fontSize: 11, color: '#B85C00', fontWeight: 500 }}>⚠️ Stock bajo</div>
-                )}
+                <div style={{ fontSize: 22, fontWeight: 600, color: stockBajo ? '#B85C00' : '#0F6E56' }}>{stickers}</div>
+                {stockBajo && <div style={{ fontSize: 11, color: '#B85C00', fontWeight: 500 }}>⚠️ Stock bajo</div>}
               </div>
             </div>
 
@@ -404,6 +390,7 @@ export default function Dashboard() {
                 Aún no hay mascotas registradas
               </div>
             )}
+
             {mascotas.map(m => (
               <div key={m.id} style={{ background: '#FDFCFA', border: '1px solid rgba(26,24,20,0.08)', borderRadius: 16, padding: '14px 16px', marginBottom: 10 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -413,6 +400,9 @@ export default function Dashboard() {
                     <div style={{ fontSize: 12, color: '#A8A5A0', marginTop: 2 }}>{m.raza} · {m.sexo}</div>
                     <div style={{ fontSize: 11, color: '#0F6E56', marginTop: 4, fontFamily: 'monospace' }}>/{m.slug}</div>
                   </div>
+                  {m.modo_perdido && (
+                    <span style={{ fontSize: 11, background: '#FDECEA', color: '#C0392B', borderRadius: 6, padding: '3px 8px', fontWeight: 500 }}>🆘 Perdido</span>
+                  )}
                 </div>
                 <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
                   {clinicaActiva()
@@ -437,84 +427,39 @@ export default function Dashboard() {
               <div style={{ fontSize: 18, fontWeight: 500 }}>Mi clínica</div>
             </div>
 
-            {/* Preview logo */}
             <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 24, padding: '16px', background: '#F5F2ED', borderRadius: 12 }}>
               <div style={{ width: 72, height: 72, borderRadius: 16, background: '#E8F5F0', border: '2px solid rgba(15,110,86,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', flexShrink: 0 }}>
-                {cLogoUrl
-                  ? <img src={cLogoUrl} alt="logo" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                  : <span style={{ fontSize: 32 }}>🏥</span>
-                }
+                {cLogoUrl ? <img src={cLogoUrl} alt="logo" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <span style={{ fontSize: 32 }}>🏥</span>}
               </div>
               <div style={{ flex: 1 }}>
                 <div style={{ fontSize: 13, fontWeight: 500, color: '#1A1814', marginBottom: 6 }}>Logo de la clínica</div>
                 <div style={{ fontSize: 12, color: '#A8A5A0', marginBottom: 10 }}>Aparecerá en el carnet público de cada mascota</div>
                 <label style={{ display: 'inline-block', background: '#0F6E56', color: '#fff', borderRadius: 8, padding: '7px 14px', fontSize: 12, fontWeight: 500, cursor: 'pointer' }}>
                   {subiendoLogo ? 'Subiendo...' : '📷 Subir logo'}
-                  <input
-                    type="file"
-                    accept="image/*"
-                    style={{ display: 'none' }}
-                    disabled={subiendoLogo}
-                    onChange={e => { if (e.target.files?.[0]) subirLogo(e.target.files[0]) }}
-                  />
+                  <input type="file" accept="image/*" style={{ display: 'none' }} disabled={subiendoLogo}
+                    onChange={e => { if (e.target.files?.[0]) subirLogo(e.target.files[0]) }} />
                 </label>
-                {cLogoUrl && (
-                  <button onClick={() => setCLogoUrl('')} style={{ ...btnRojo, marginLeft: 8 }}>Quitar logo</button>
-                )}
+                {cLogoUrl && <button onClick={() => setCLogoUrl('')} style={{ ...btnRojo, marginLeft: 8 }}>Quitar logo</button>}
               </div>
             </div>
 
-            {/* Datos clínica */}
             <form onSubmit={guardarClinica}>
-              <div style={fld}>
-                <label style={lbl}>Nombre de la clínica</label>
-                <input style={inp} value={cNombre} onChange={e => setCNombre(e.target.value)} required />
-              </div>
-              <div style={fld}>
-                <label style={lbl}>Teléfono</label>
-                <input style={inp} value={cTelefono} onChange={e => setCTelefono(e.target.value)} placeholder="+56912345678" />
-              </div>
-              <div style={fld}>
-                <label style={lbl}>Dirección</label>
-                <input style={inp} value={cDireccion} onChange={e => setCDireccion(e.target.value)} />
-              </div>
+              <div style={fld}><label style={lbl}>Nombre de la clínica</label><input style={inp} value={cNombre} onChange={e => setCNombre(e.target.value)} required /></div>
+              <div style={fld}><label style={lbl}>Teléfono</label><input style={inp} value={cTelefono} onChange={e => setCTelefono(e.target.value)} placeholder="+56912345678" /></div>
+              <div style={fld}><label style={lbl}>Dirección</label><input style={inp} value={cDireccion} onChange={e => setCDireccion(e.target.value)} /></div>
               <button type="submit" style={{ ...btnVerde, width: '100%', padding: 12, fontSize: 14, marginTop: 8 }} disabled={guardandoClinica}>
                 {guardandoClinica ? 'Guardando...' : 'Guardar cambios'}
               </button>
             </form>
 
-            {/* Separador */}
             <div style={{ borderTop: '1px solid rgba(26,24,20,0.08)', margin: '28px 0' }} />
 
-            {/* Cambiar contraseña */}
             <div style={{ fontSize: 14, fontWeight: 500, color: '#1A1814', marginBottom: 16 }}>🔒 Cambiar contraseña</div>
             <form onSubmit={cambiarPassword}>
-              <div style={fld}>
-                <label style={lbl}>Nueva contraseña</label>
-                <input
-                  type="password" style={inp}
-                  value={nuevaPass} onChange={e => setNuevaPass(e.target.value)}
-                  placeholder="Mínimo 6 caracteres"
-                  required
-                />
-              </div>
-              <div style={fld}>
-                <label style={lbl}>Confirmar contraseña</label>
-                <input
-                  type="password" style={inp}
-                  value={confirmarPass} onChange={e => setConfirmarPass(e.target.value)}
-                  placeholder="Repite la contraseña"
-                  required
-                />
-              </div>
-              {errorPass && (
-                <div style={{ fontSize: 13, color: '#C0392B', marginBottom: 12 }}>{errorPass}</div>
-              )}
-              {exitoPass && (
-                <div style={{ fontSize: 13, color: '#0F6E56', background: '#E8F5F0', borderRadius: 8, padding: '10px 14px', marginBottom: 12 }}>
-                  ✅ Contraseña actualizada correctamente
-                </div>
-              )}
+              <div style={fld}><label style={lbl}>Nueva contraseña</label><input type="password" style={inp} value={nuevaPass} onChange={e => setNuevaPass(e.target.value)} placeholder="Mínimo 6 caracteres" required /></div>
+              <div style={fld}><label style={lbl}>Confirmar contraseña</label><input type="password" style={inp} value={confirmarPass} onChange={e => setConfirmarPass(e.target.value)} placeholder="Repite la contraseña" required /></div>
+              {errorPass && <div style={{ fontSize: 13, color: '#C0392B', marginBottom: 12 }}>{errorPass}</div>}
+              {exitoPass && <div style={{ fontSize: 13, color: '#0F6E56', background: '#E8F5F0', borderRadius: 8, padding: '10px 14px', marginBottom: 12 }}>✅ Contraseña actualizada correctamente</div>}
               <button type="submit" disabled={cambiandoPass}
                 style={{ ...btnOscuro, width: '100%', padding: 12, fontSize: 14, borderRadius: 10, opacity: cambiandoPass ? 0.7 : 1 }}>
                 {cambiandoPass ? 'Actualizando...' : 'Actualizar contraseña'}
@@ -556,6 +501,22 @@ export default function Dashboard() {
                   ))}
                 </div>
               </div>
+
+              <div style={{ borderTop: '1px solid rgba(26,24,20,0.08)', margin: '16px 0', paddingTop: 16 }}>
+                <div style={{ fontSize: 13, fontWeight: 500, color: '#1A1814', marginBottom: 12 }}>📱 Alertas WhatsApp al dueño</div>
+                <div style={fld}>
+                  <label style={lbl}>Teléfono del dueño (con código país)</label>
+                  <input style={inp} placeholder="56912345678" value={fTelDueno} onChange={e => setFTelDueno(e.target.value)} />
+                </div>
+                <div style={fld}>
+                  <label style={lbl}>ApiKey CallMeBot del dueño</label>
+                  <input style={inp} placeholder="ej: 6087843" value={fCallmebotKey} onChange={e => setFCallmebotKey(e.target.value)} />
+                  <span style={{ fontSize: 11, color: '#A8A5A0', marginTop: 6, display: 'block', lineHeight: 1.5 }}>
+                    El dueño obtiene su apikey enviando "I allow callmebot to send me messages" al +34 623 78 64 49 por WhatsApp
+                  </span>
+                </div>
+              </div>
+
               <button type="submit" style={{ ...btnVerde, width: '100%', padding: 12, fontSize: 14, marginTop: 8 }}>
                 {vista === 'editar-mascota' ? 'Guardar cambios' : 'Guardar mascota'}
               </button>
