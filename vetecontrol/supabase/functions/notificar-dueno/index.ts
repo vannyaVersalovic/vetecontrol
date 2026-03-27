@@ -1,10 +1,22 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 
+const corsHeaders = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+}
+
 serve(async (req) => {
+  if (req.method === 'OPTIONS') {
+    return new Response('ok', { headers: corsHeaders })
+  }
+
   const { telefono, apikey, nombre, latitud, longitud, mensaje } = await req.json()
 
   if (!telefono || !apikey) {
-    return new Response(JSON.stringify({ error: 'Faltan datos' }), { status: 400 })
+    return new Response(JSON.stringify({ error: 'Faltan datos' }), {
+      status: 400,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+    })
   }
 
   const mapsUrl = `https://maps.google.com/?q=${latitud},${longitud}`
@@ -18,6 +30,6 @@ serve(async (req) => {
   const body = await res.text()
 
   return new Response(JSON.stringify({ ok: true, body }), {
-    headers: { 'Content-Type': 'application/json' }
+    headers: { ...corsHeaders, 'Content-Type': 'application/json' }
   })
 })
