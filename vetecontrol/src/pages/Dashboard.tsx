@@ -512,7 +512,7 @@ export default function Dashboard() {
                   <label style={lbl}>ApiKey CallMeBot del dueño</label>
                   <input style={inp} placeholder="ej: 6087843" value={fCallmebotKey} onChange={e => setFCallmebotKey(e.target.value)} />
                   <span style={{ fontSize: 11, color: '#A8A5A0', marginTop: 6, display: 'block', lineHeight: 1.5 }}>
-                    El dueño obtiene su apikey enviando "I allow callmebot to send me messages" al +34 623 78 64 49 por WhatsApp
+                    El dueño obtiene su apikey enviando "I allow callmebot to send me messages" al +34 644 26 33 77 por WhatsApp
                   </span>
                 </div>
               </div>
