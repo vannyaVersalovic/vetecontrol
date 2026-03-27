@@ -4,6 +4,7 @@ import { supabase } from './lib/supabase'
 import Carnet from './pages/Carnet'
 import Login from './pages/Login'
 import Dashboard from './pages/Dashboard'
+import Sticker from './pages/Sticker'
 
 function App() {
   const [user, setUser] = useState<any>(null)
@@ -28,6 +29,7 @@ function App() {
         <Route path="/panel" element={user ? <Dashboard /> : <Login />} />
         <Route path="/carnet/:slug" element={<Carnet />} />
         <Route path="*" element={<Navigate to="/" />} />
+        <Route path="/s/:codigo" element={<Sticker />} />
       </Routes>
     </BrowserRouter>
   )
