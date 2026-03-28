@@ -54,6 +54,7 @@ export default function Dashboard() {
     return true
   }
 
+  // ── ÚNICA función de carga — trae todo de una vez ──
   async function cargarDatos() {
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return
@@ -62,35 +63,21 @@ export default function Dashboard() {
     if (c) {
       const { data: m } = await supabase.from('mascotas').select('*').eq('clinica_id', c.id).order('created_at', { ascending: false })
       setMascotas(m || [])
+      const { data: st } = await supabase.from('stickers').select('*, mascotas(nombre, emoji, slug)').eq('clinica_id', c.id).order('created_at', { ascending: false })
+      setStickersList(st || [])
     }
     setLoading(false)
   }
 
-  async function cargarStickers() {
-    if (!clinica) return
-    const { data } = await supabase
-      .from('stickers')
-      .select('*, mascotas(nombre, emoji, slug)')
-      .eq('clinica_id', clinica.id)
-      .order('created_at', { ascending: false })
-    setStickersList(data || [])
-  }
-
   async function activarSticker(stickerId: string, mascotaId: string) {
-    await supabase.from('stickers').update({
-      mascota_id: mascotaId,
-      activado: true
-    }).eq('id', stickerId)
-    cargarStickers()
+    await supabase.from('stickers').update({ mascota_id: mascotaId, activado: true }).eq('id', stickerId)
+    cargarDatos() // recarga todo para actualizar contador
   }
 
   async function desactivarSticker(stickerId: string) {
     if (!confirm('¿Desactivar este sticker? La mascota ya no estará vinculada a este código QR.')) return
-    await supabase.from('stickers').update({
-      mascota_id: null,
-      activado: false
-    }).eq('id', stickerId)
-    cargarStickers()
+    await supabase.from('stickers').update({ mascota_id: null, activado: false }).eq('id', stickerId)
+    cargarDatos() // recarga todo para actualizar contador
   }
 
   async function cargarAtenciones(mascotaId: string) {
@@ -105,8 +92,7 @@ export default function Dashboard() {
       nombre: fNombre, raza: fRaza, sexo: fSexo, especie: fEspecie,
       fecha_nacimiento: fNacimiento || null, emoji: fEmoji,
       slug: `${slug}-${Date.now().toString(36)}`, clinica_id: clinica.id,
-      telefono_dueno: fTelDueno || null,
-      callmebot_apikey: fCallmebotKey || null
+      telefono_dueno: fTelDueno || null, callmebot_apikey: fCallmebotKey || null
     })
     resetFormMascota()
     setVista('mascotas')
@@ -118,8 +104,7 @@ export default function Dashboard() {
     await supabase.from('mascotas').update({
       nombre: fNombre, raza: fRaza, sexo: fSexo, especie: fEspecie,
       fecha_nacimiento: fNacimiento || null, emoji: fEmoji,
-      telefono_dueno: fTelDueno || null,
-      callmebot_apikey: fCallmebotKey || null
+      telefono_dueno: fTelDueno || null, callmebot_apikey: fCallmebotKey || null
     }).eq('id', mascotaActiva.id)
     setVista('mascotas')
     cargarDatos()
@@ -190,7 +175,6 @@ export default function Dashboard() {
   }
 
   function abrirStickers() {
-    cargarStickers()
     setVista('stickers')
   }
 
@@ -342,10 +326,9 @@ export default function Dashboard() {
 
   const qrUrl = mascotaActiva ? `${window.location.origin}/carnet/${mascotaActiva.slug}` : ''
   const qrImgUrl = mascotaActiva ? `https://api.qrserver.com/v1/create-qr-code/?size=260x260&data=${encodeURIComponent(qrUrl)}` : ''
-  const stickersCount = clinica?.stickers_disponibles ?? 50
-  const stockBajo = stickersCount <= 10
   const stickersDisponibles = stickersList.filter(s => !s.activado).length
   const stickersActivados = stickersList.filter(s => s.activado).length
+  const stockBajo = stickersDisponibles <= 10
 
   return (
     <div style={{ fontFamily: 'sans-serif', background: '#F5F2ED', minHeight: '100vh' }}>
@@ -406,19 +389,19 @@ export default function Dashboard() {
               background: stockBajo ? '#FEF3E2' : '#FDFCFA',
               border: `1px solid ${stockBajo ? 'rgba(184,92,0,0.18)' : 'rgba(26,24,20,0.08)'}`,
               borderRadius: 12, padding: '12px 16px', marginBottom: 14,
-              display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-              cursor: 'pointer'
+              display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer'
             }} onClick={abrirStickers}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <span style={{ fontSize: 20 }}>🏷️</span>
                 <div>
-                  <div style={{ fontSize: 13, fontWeight: 500, color: '#1A1814' }}>Stickers QR</div>
-                  <div style={{ fontSize: 12, color: '#A8A5A0', marginTop: 2 }}>Toca para gestionar y activar</div>
+                  <div style={{ fontSize: 13, fontWeight: 500, color: '#1A1814' }}>Stickers QR disponibles</div>
+                  <div style={{ fontSize: 12, color: '#A8A5A0', marginTop: 2 }}>{stickersActivados} activados · toca para gestionar</div>
                 </div>
               </div>
               <div style={{ textAlign: 'right' }}>
-                <div style={{ fontSize: 22, fontWeight: 600, color: stockBajo ? '#B85C00' : '#0F6E56' }}>{stickersCount}</div>
-                {stockBajo && <div style={{ fontSize: 11, color: '#B85C00', fontWeight: 500 }}>⚠️ Stock bajo</div>}
+                <div style={{ fontSize: 22, fontWeight: 600, color: stockBajo ? '#B85C00' : '#0F6E56' }}>{stickersDisponibles}</div>
+                {stockBajo && stickersDisponibles > 0 && <div style={{ fontSize: 11, color: '#B85C00', fontWeight: 500 }}>⚠️ Stock bajo</div>}
+                {stickersDisponibles === 0 && <div style={{ fontSize: 11, color: '#C0392B', fontWeight: 500 }}>Sin stock</div>}
               </div>
             </div>
 
@@ -479,40 +462,25 @@ export default function Dashboard() {
               return (
                 <div key={s.id} style={{ background: '#FDFCFA', border: `1px solid ${s.activado ? 'rgba(15,110,86,0.2)' : 'rgba(26,24,20,0.08)'}`, borderRadius: 16, padding: '14px 16px', marginBottom: 10 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                    {/* QR miniatura */}
                     <img src={stickerQrImg} alt="QR" style={{ width: 56, height: 56, borderRadius: 8, border: '1px solid rgba(26,24,20,0.08)' }} />
                     <div style={{ flex: 1 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         <div style={{ fontSize: 15, fontWeight: 600, fontFamily: 'monospace', color: '#0F6E56', letterSpacing: '0.1em' }}>{s.codigo}</div>
-                        <span style={{
-                          fontSize: 10, fontWeight: 500, padding: '2px 8px', borderRadius: 20,
-                          background: s.activado ? '#E8F5F0' : '#F5F2ED',
-                          color: s.activado ? '#0F6E56' : '#A8A5A0'
-                        }}>
+                        <span style={{ fontSize: 10, fontWeight: 500, padding: '2px 8px', borderRadius: 20, background: s.activado ? '#E8F5F0' : '#F5F2ED', color: s.activado ? '#0F6E56' : '#A8A5A0' }}>
                           {s.activado ? '✓ Activado' : 'Sin activar'}
                         </span>
                       </div>
                       {s.activado && s.mascotas && (
-                        <div style={{ fontSize: 12, color: '#6B6760', marginTop: 4 }}>
-                          {s.mascotas.emoji} {s.mascotas.nombre}
-                        </div>
+                        <div style={{ fontSize: 12, color: '#6B6760', marginTop: 4 }}>{s.mascotas.emoji} {s.mascotas.nombre}</div>
                       )}
-                      <div style={{ fontSize: 11, color: '#A8A5A0', marginTop: 2, fontFamily: 'monospace' }}>
-                        /s/{s.codigo.toLowerCase()}
-                      </div>
+                      <div style={{ fontSize: 11, color: '#A8A5A0', marginTop: 2, fontFamily: 'monospace' }}>/s/{s.codigo.toLowerCase()}</div>
                     </div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      <a href={stickerQrImg} download={`sticker-${s.codigo}.png`} style={{ ...btnClaro, textDecoration: 'none', fontSize: 11, padding: '5px 10px' }}>
-                        ↓ QR
-                      </a>
-                      {s.activado
-                        ? <button onClick={() => desactivarSticker(s.id)} style={{ ...btnRojo, fontSize: 11, padding: '5px 10px' }}>Desactivar</button>
-                        : null
-                      }
+                      <a href={stickerQrImg} download={`sticker-${s.codigo}.png`} style={{ ...btnClaro, textDecoration: 'none', fontSize: 11, padding: '5px 10px' }}>↓ QR</a>
+                      {s.activado && <button onClick={() => desactivarSticker(s.id)} style={{ ...btnRojo, fontSize: 11, padding: '5px 10px' }}>Desactivar</button>}
                     </div>
                   </div>
 
-                  {/* Selector de mascota si no está activado */}
                   {!s.activado && clinicaActiva() && (
                     <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid rgba(26,24,20,0.06)' }}>
                       <div style={{ fontSize: 12, color: '#6B6760', marginBottom: 6 }}>Vincular a una mascota:</div>
@@ -739,12 +707,8 @@ export default function Dashboard() {
               {qrUrl}
             </div>
             <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
-              <a href={qrImgUrl} download={`qr-${mascotaActiva.slug}.png`} style={{ ...btnVerde, textDecoration: 'none', display: 'inline-block' }}>
-                Descargar QR
-              </a>
-              <a href={qrUrl} target="_blank" rel="noreferrer" style={{ ...btnClaro, textDecoration: 'none', display: 'inline-block' }}>
-                Ver carnet
-              </a>
+              <a href={qrImgUrl} download={`qr-${mascotaActiva.slug}.png`} style={{ ...btnVerde, textDecoration: 'none', display: 'inline-block' }}>Descargar QR</a>
+              <a href={qrUrl} target="_blank" rel="noreferrer" style={{ ...btnClaro, textDecoration: 'none', display: 'inline-block' }}>Ver carnet</a>
             </div>
             <div style={{ marginTop: 20, fontSize: 12, color: '#A8A5A0', lineHeight: 1.6 }}>
               Imprime este QR y pégalo en el collar o carnet físico de {mascotaActiva.nombre}.
