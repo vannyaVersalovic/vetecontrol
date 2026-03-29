@@ -54,7 +54,12 @@ export default function Dashboard() {
     return true
   }
 
-  // ── ÚNICA función de carga — trae todo de una vez ──
+  function limiteMascotasAlcanzado() {
+    if (!clinica) return false
+    if (clinica.max_mascotas === null) return false
+    return mascotas.length >= clinica.max_mascotas
+  }
+
   async function cargarDatos() {
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return
@@ -71,13 +76,13 @@ export default function Dashboard() {
 
   async function activarSticker(stickerId: string, mascotaId: string) {
     await supabase.from('stickers').update({ mascota_id: mascotaId, activado: true }).eq('id', stickerId)
-    cargarDatos() // recarga todo para actualizar contador
+    cargarDatos()
   }
 
   async function desactivarSticker(stickerId: string) {
     if (!confirm('¿Desactivar este sticker? La mascota ya no estará vinculada a este código QR.')) return
     await supabase.from('stickers').update({ mascota_id: null, activado: false }).eq('id', stickerId)
-    cargarDatos() // recarga todo para actualizar contador
+    cargarDatos()
   }
 
   async function cargarAtenciones(mascotaId: string) {
@@ -87,6 +92,10 @@ export default function Dashboard() {
 
   async function crearMascota(e: any) {
     e.preventDefault()
+    if (clinica.max_mascotas !== null && mascotas.length >= clinica.max_mascotas) {
+      alert(`Tu plan permite hasta ${clinica.max_mascotas} mascotas. Contacta a VeteControl para subir de plan.`)
+      return
+    }
     const slug = fNombre.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '')
     await supabase.from('mascotas').insert({
       nombre: fNombre, raza: fRaza, sexo: fSexo, especie: fEspecie,
@@ -174,9 +183,7 @@ export default function Dashboard() {
     setVista('clinica')
   }
 
-  function abrirStickers() {
-    setVista('stickers')
-  }
+  function abrirStickers() { setVista('stickers') }
 
   async function subirLogo(file: File) {
     setSubiendoLogo(true)
@@ -324,11 +331,20 @@ export default function Dashboard() {
 
   if (loading) return <div style={{ padding: 40, fontFamily: 'sans-serif', color: '#888' }}>Cargando...</div>
 
+  if (!clinica) return (
+    <div style={{ padding: 40, fontFamily: 'sans-serif', textAlign: 'center', color: '#888' }}>
+      <div style={{ fontSize: 32, marginBottom: 16 }}>🏥</div>
+      <div style={{ fontSize: 16, fontWeight: 500, marginBottom: 8 }}>Clínica no configurada</div>
+      <div style={{ fontSize: 14 }}>Contacta a VeteControl para activar tu cuenta.</div>
+    </div>
+  )
+
   const qrUrl = mascotaActiva ? `${window.location.origin}/carnet/${mascotaActiva.slug}` : ''
   const qrImgUrl = mascotaActiva ? `https://api.qrserver.com/v1/create-qr-code/?size=260x260&data=${encodeURIComponent(qrUrl)}` : ''
   const stickersDisponibles = stickersList.filter(s => !s.activado).length
   const stickersActivados = stickersList.filter(s => s.activado).length
   const stockBajo = stickersDisponibles <= 10
+  const limiteAlcanzado = limiteMascotasAlcanzado()
 
   return (
     <div style={{ fontFamily: 'sans-serif', background: '#F5F2ED', minHeight: '100vh' }}>
@@ -378,9 +394,21 @@ export default function Dashboard() {
         {vista === 'mascotas' && (
           <>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '20px 0 14px' }}>
-              <div style={{ fontSize: 18, fontWeight: 500 }}>Mascotas</div>
-              {clinicaActiva() && (
+              <div>
+                <div style={{ fontSize: 18, fontWeight: 500 }}>Mascotas</div>
+                {clinica.max_mascotas !== null && (
+                  <div style={{ fontSize: 12, color: '#A8A5A0', marginTop: 2 }}>
+                    {mascotas.length} / {clinica.max_mascotas} · Plan {clinica.plan}
+                  </div>
+                )}
+              </div>
+              {clinicaActiva() && !limiteAlcanzado && (
                 <button onClick={() => { resetFormMascota(); setVista('nueva-mascota') }} style={btnVerde}>+ Nueva mascota</button>
+              )}
+              {clinicaActiva() && limiteAlcanzado && (
+                <div style={{ fontSize: 12, color: '#B85C00', background: '#FEF3E2', borderRadius: 8, padding: '8px 14px', fontWeight: 500 }}>
+                  Límite alcanzado · Sube de plan
+                </div>
               )}
             </div>
 
@@ -449,13 +477,11 @@ export default function Dashboard() {
                 <div style={{ fontSize: 13, color: '#A8A5A0' }}>{stickersDisponibles} disponibles · {stickersActivados} activados</div>
               </div>
             </div>
-
             {stickersList.length === 0 && (
               <div style={{ background: '#FDFCFA', border: '1px solid rgba(26,24,20,0.08)', borderRadius: 16, padding: 32, textAlign: 'center', color: '#A8A5A0', fontSize: 14 }}>
                 No hay stickers asignados a tu clínica aún
               </div>
             )}
-
             {stickersList.map(s => {
               const stickerQrUrl = `${window.location.origin}/s/${s.codigo}`
               const stickerQrImg = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(stickerQrUrl)}`
@@ -480,7 +506,6 @@ export default function Dashboard() {
                       {s.activado && <button onClick={() => desactivarSticker(s.id)} style={{ ...btnRojo, fontSize: 11, padding: '5px 10px' }}>Desactivar</button>}
                     </div>
                   </div>
-
                   {!s.activado && clinicaActiva() && (
                     <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid rgba(26,24,20,0.06)' }}>
                       <div style={{ fontSize: 12, color: '#6B6760', marginBottom: 6 }}>Vincular a una mascota:</div>
