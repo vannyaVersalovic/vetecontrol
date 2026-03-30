@@ -12,6 +12,7 @@ export default function Dashboard() {
   const [atenciones, setAtenciones] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [stickersList, setStickersList] = useState<any[]>([])
+  const [exportando, setExportando] = useState(false)
 
   const [fNombre, setFNombre] = useState('')
   const [fRaza, setFRaza] = useState('')
@@ -88,6 +89,102 @@ export default function Dashboard() {
   async function cargarAtenciones(mascotaId: string) {
     const { data } = await supabase.from('atenciones').select('*').eq('mascota_id', mascotaId).order('fecha', { ascending: false })
     setAtenciones(data || [])
+  }
+
+  async function exportarQRsPDF() {
+    const sinActivar = stickersList.filter(s => !s.activado)
+    if (sinActivar.length === 0) {
+      alert('No hay stickers disponibles para exportar.')
+      return
+    }
+    setExportando(true)
+    try {
+      const doc = new jsPDF({ unit: 'mm', format: 'a4' })
+      const verde = [15, 110, 86] as [number, number, number]
+
+      const agregarHeader = (pagina: number) => {
+        doc.setFillColor(...verde)
+        doc.rect(0, 0, 210, 18, 'F')
+        doc.setTextColor(255, 255, 255)
+        doc.setFontSize(10)
+        doc.setFont('helvetica', 'bold')
+        doc.text('VETECONTROL · Stickers QR', 14, 7)
+        doc.setFont('helvetica', 'normal')
+        doc.setFontSize(8)
+        const info = pagina === 0
+          ? `${clinica?.nombre || ''} · ${sinActivar.length} códigos · ${new Date().toLocaleDateString('es-CL')}`
+          : `${clinica?.nombre || ''} · Página ${pagina + 1}`
+        doc.text(info, 14, 13)
+      }
+
+      agregarHeader(0)
+
+      const colSize = 46
+      const rowSize = 46
+      const startX = 10
+      const startY = 24
+      const cols = 4
+      const porPagina = 24
+      let paginaActual = 0
+
+      for (let i = 0; i < sinActivar.length; i++) {
+        const s = sinActivar[i]
+        const pos = i % porPagina
+
+        if (i > 0 && pos === 0) {
+          doc.addPage()
+          paginaActual++
+          agregarHeader(paginaActual)
+        }
+
+        const col = pos % cols
+        const row = Math.floor(pos / cols)
+        const x = startX + col * colSize
+        const y = startY + row * rowSize
+
+        // Borde punteado para recortar
+        doc.setDrawColor(200, 200, 200)
+        doc.setLineWidth(0.2)
+        doc.setLineDashPattern([1, 1], 0)
+        doc.rect(x, y, colSize - 2, rowSize - 2)
+        doc.setLineDashPattern([], 0)
+
+        // Imagen QR
+        const qrUrl = `${window.location.origin}/s/${s.codigo}`
+        const qrImgUrl = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(qrUrl)}&format=png&margin=4`
+
+        try {
+          const response = await fetch(qrImgUrl)
+          const blob = await response.blob()
+          const base64 = await new Promise<string>((resolve) => {
+            const reader = new FileReader()
+            reader.onload = () => resolve(reader.result as string)
+            reader.readAsDataURL(blob)
+          })
+          doc.addImage(base64, 'PNG', x + 3, y + 3, 30, 30)
+        } catch {
+          doc.setFillColor(240, 240, 240)
+          doc.rect(x + 3, y + 3, 30, 30, 'F')
+        }
+
+        // Código
+        doc.setTextColor(15, 110, 86)
+        doc.setFontSize(7)
+        doc.setFont('helvetica', 'bold')
+        doc.text(s.codigo, x + (colSize - 2) / 2, y + 36, { align: 'center' })
+
+        // Marca
+        doc.setTextColor(160, 160, 160)
+        doc.setFontSize(5)
+        doc.setFont('helvetica', 'normal')
+        doc.text('vetecontrol.vercel.app', x + (colSize - 2) / 2, y + 40, { align: 'center' })
+      }
+
+      doc.save(`stickers-qr-${clinica?.nombre?.toLowerCase().replace(/\s/g, '-') || 'vetecontrol'}.pdf`)
+    } catch (err) {
+      alert('Error al generar el PDF. Intenta de nuevo.')
+    }
+    setExportando(false)
   }
 
   async function crearMascota(e: any) {
@@ -476,12 +573,25 @@ export default function Dashboard() {
                 <div style={{ fontSize: 18, fontWeight: 500 }}>Stickers QR</div>
                 <div style={{ fontSize: 13, color: '#A8A5A0' }}>{stickersDisponibles} disponibles · {stickersActivados} activados</div>
               </div>
+              {stickersDisponibles > 0 && (
+                <button onClick={exportarQRsPDF} disabled={exportando}
+                  style={{ ...btnOscuro, opacity: exportando ? 0.7 : 1 }}>
+                  {exportando ? '⏳ Generando...' : '📄 Exportar PDF'}
+                </button>
+              )}
             </div>
+
+            {/* Info de uso */}
+            <div style={{ background: '#E8F5F0', borderRadius: 12, padding: '12px 16px', marginBottom: 14, fontSize: 12, color: '#0A4E3C', lineHeight: 1.5 }}>
+              💡 Exporta el PDF con todos tus QRs disponibles, imprímelo en papel adhesivo A4 y recórtalos. Lleva el PDF a una imprenta o imprímelo tú mismo.
+            </div>
+
             {stickersList.length === 0 && (
               <div style={{ background: '#FDFCFA', border: '1px solid rgba(26,24,20,0.08)', borderRadius: 16, padding: 32, textAlign: 'center', color: '#A8A5A0', fontSize: 14 }}>
                 No hay stickers asignados a tu clínica aún
               </div>
             )}
+
             {stickersList.map(s => {
               const stickerQrUrl = `${window.location.origin}/s/${s.codigo}`
               const stickerQrImg = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(stickerQrUrl)}`
