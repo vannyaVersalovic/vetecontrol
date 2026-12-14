@@ -1,8 +1,16 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+}
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  })
 }
 
 serve(async (req) => {
@@ -10,26 +18,80 @@ serve(async (req) => {
     return new Response('ok', { headers: corsHeaders })
   }
 
-  const { telefono, apikey, nombre, latitud, longitud, mensaje } = await req.json()
-
-  if (!telefono || !apikey) {
-    return new Response(JSON.stringify({ error: 'Faltan datos' }), {
-      status: 400,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' }
-    })
+  let payload: any
+  try {
+    payload = await req.json()
+  } catch {
+    return json({ error: 'JSON inválido' }, 400)
   }
 
-  const mapsUrl = `https://maps.google.com/?q=${latitud},${longitud}`
-  const texto = mensaje
-    ? `🐾 ¡Encontraron a ${nombre}! Mensaje: "${mensaje}". Ver ubicación: ${mapsUrl}`
-    : `🐾 ¡Encontraron a ${nombre}! Ver ubicación: ${mapsUrl}`
+  const { slug, latitud, longitud } = payload ?? {}
+  const mensaje =
+    typeof payload?.mensaje === 'string' && payload.mensaje.trim()
+      ? payload.mensaje.trim().slice(0, 300)
+      : null
 
-  const url = `https://api.callmebot.com/whatsapp.php?phone=${telefono}&text=${encodeURIComponent(texto)}&apikey=${apikey}`
+  // Validar datos de entrada
+  if (typeof slug !== 'string' || !slug || slug.length > 100) {
+    return json({ error: 'Datos inválidos' }, 400)
+  }
+  const lat = Number(latitud)
+  const lng = Number(longitud)
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+    return json({ error: 'Ubicación inválida' }, 400)
+  }
 
-  const res = await fetch(url)
-  const body = await res.text()
+  // Cliente con service role: el teléfono y la apikey del dueño se leen aquí, nunca en el navegador
+  const supabase = createClient(
+    Deno.env.get('SUPABASE_URL')!,
+    Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
+  )
 
-  return new Response(JSON.stringify({ ok: true, body }), {
-    headers: { ...corsHeaders, 'Content-Type': 'application/json' }
-  })
+  const { data: m } = await supabase
+    .from('mascotas')
+    .select('id, nombre, modo_perdido, telefono_dueno, callmebot_apikey')
+    .eq('slug', slug)
+    .maybeSingle()
+
+  // Solo se aceptan avisos de mascotas marcadas como perdidas
+  if (!m || !m.modo_perdido) {
+    return json({ error: 'Mascota no disponible' }, 404)
+  }
+
+  // Límite anti-spam: máximo 5 avisos por mascota cada 10 minutos
+  const desde = new Date(Date.now() - 10 * 60 * 1000).toISOString()
+  const { count } = await supabase
+    .from('avisos_perdida')
+    .select('mascota_id', { count: 'exact', head: true })
+    .eq('mascota_id', m.id)
+    .gte('fecha', desde)
+  if ((count ?? 0) >= 5) {
+    return json({ error: 'Demasiados avisos, intenta en unos minutos' }, 429)
+  }
+
+  // Guardar el aviso
+  const { error: insErr } = await supabase
+    .from('avisos_perdida')
+    .insert({ mascota_id: m.id, latitud: lat, longitud: lng, mensaje })
+  if (insErr) {
+    return json({ error: 'No se pudo guardar el aviso' }, 500)
+  }
+
+  // Notificar al dueño por WhatsApp (si configuró CallMeBot)
+  let whatsapp = false
+  if (m.telefono_dueno && m.callmebot_apikey) {
+    const mapsUrl = `https://maps.google.com/?q=${lat},${lng}`
+    const texto = mensaje
+      ? `🐾 ¡Encontraron a ${m.nombre}! Mensaje: "${mensaje}". Ver ubicación: ${mapsUrl}`
+      : `🐾 ¡Encontraron a ${m.nombre}! Ver ubicación: ${mapsUrl}`
+    const url = `https://api.callmebot.com/whatsapp.php?phone=${encodeURIComponent(m.telefono_dueno)}&text=${encodeURIComponent(texto)}&apikey=${encodeURIComponent(m.callmebot_apikey)}`
+    try {
+      const res = await fetch(url)
+      whatsapp = res.ok
+    } catch {
+      whatsapp = false
+    }
+  }
+
+  return json({ ok: true, whatsapp })
 })

@@ -12,24 +12,17 @@ export default function Carnet() {
 
   // GPS
   const [gpsEstado, setGpsEstado] = useState<'idle' | 'cargando' | 'enviado' | 'error'>('idle')
+  const [gpsError, setGpsError] = useState('')
   const [mensajeGps, setMensajeGps] = useState('')
 
   useEffect(() => {
     async function cargar() {
-      const { data: m } = await supabase
-        .from('mascotas')
-        .select('*, clinicas(*)')
-        .eq('slug', slug)
-        .single()
-      if (!m) { setLoading(false); return }
-      const { data: a } = await supabase
-        .from('atenciones')
-        .select('*')
-        .eq('mascota_id', m.id)
-        .order('fecha', { ascending: false })
-      setMascota(m)
-      setClinica(m.clinicas)
-      setAtenciones(a || [])
+      // Datos públicos del carnet: la función de Supabase devuelve solo los campos seguros
+      const { data, error } = await supabase.rpc('get_carnet', { p_slug: slug })
+      if (error || !data) { setLoading(false); return }
+      setMascota(data.mascota)
+      setClinica(data.clinica)
+      setAtenciones(data.atenciones || [])
       setLoading(false)
     }
     cargar()
@@ -37,53 +30,57 @@ export default function Carnet() {
 
   async function activarModoPerdido() {
     if (!confirm(`¿Reportar a ${mascota.nombre} como mascota perdida? Esto activará una alerta visible para quien escanee el QR.`)) return
-    await supabase.from('mascotas').update({ modo_perdido: true }).eq('id', mascota.id)
+    const { error } = await supabase.rpc('set_modo_perdido', { p_slug: slug, p_valor: true })
+    if (error) { alert('No se pudo activar el modo perdido. Intenta de nuevo.'); return }
     window.location.reload()
   }
 
   async function desactivarModoPerdido() {
     if (!confirm(`¿Marcar a ${mascota.nombre} como encontrada? Esto desactivará la alerta.`)) return
-    await supabase.from('mascotas').update({ modo_perdido: false }).eq('id', mascota.id)
+    const { error } = await supabase.rpc('set_modo_perdido', { p_slug: slug, p_valor: false })
+    if (error) { alert('No se pudo desactivar el modo perdido. Intenta de nuevo.'); return }
     window.location.reload()
   }
 
   async function reportarUbicacion() {
-    if (!navigator.geolocation) { setGpsEstado('error'); return }
+    setGpsError('')
+    if (!navigator.geolocation) {
+      setGpsError('Tu navegador no permite obtener la ubicación.')
+      setGpsEstado('error')
+      return
+    }
     setGpsEstado('cargando')
 
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
         const { latitude, longitude } = pos.coords
 
-      // 1. Guardar en Supabase
-      const { error } = await supabase.from('avisos_perdida').insert({
-        mascota_id: mascota.id,
-        latitud: latitude,
-        longitud: longitude,
-        mensaje: mensajeGps || null
-      })
-      if (error) { setGpsEstado('error'); return }
-
-      // 2. Notificar al dueño por WhatsApp si tiene CallMeBot
-      if (mascota.telefono_dueno && mascota.callmebot_apikey) {
-        await supabase.functions.invoke('notificar-dueno', {
-          body: {
-            telefono: mascota.telefono_dueno,
-            apikey: mascota.callmebot_apikey,
-            nombre: mascota.nombre,
-            latitud: latitude,
-            longitud: longitude,
-            mensaje: mensajeGps || null
-          }
+        // La función del servidor guarda el aviso y notifica al dueño.
+        // El teléfono y la apikey del dueño ya no pasan por el navegador.
+        const { data, error } = await supabase.functions.invoke('notificar-dueno', {
+          body: { slug, latitud: latitude, longitud: longitude, mensaje: mensajeGps || null }
         })
-      }
-
-      setGpsEstado('enviado')
-    },
-    () => setGpsEstado('error'),
-    { enableHighAccuracy: true, timeout: 10000 }
-  )
-}
+        if (error || !data?.ok) {
+          // Si la función respondió con error, intentamos leer el motivo que devolvió
+          let detalle: unknown = null
+          try { detalle = await (error as any)?.context?.json?.() } catch { /* sin detalle */ }
+          console.error('Error al notificar al dueño:', error, detalle ?? data)
+          setGpsError('Obtuvimos tu ubicación, pero no pudimos enviar el aviso. Intenta de nuevo en unos minutos.')
+          setGpsEstado('error')
+          return
+        }
+        setGpsEstado('enviado')
+      },
+      (err) => {
+        console.error('Error de geolocalización:', err)
+        if (err.code === 1) setGpsError('Bloqueaste el permiso de ubicación. Actívalo en el navegador (ícono del candado junto a la dirección) y reintenta.')
+        else if (err.code === 3) setGpsError('Tardó demasiado en obtener tu ubicación. Revisa que el GPS esté activado y reintenta.')
+        else setGpsError('No pudimos obtener tu ubicación. Revisa que el GPS esté activado y reintenta.')
+        setGpsEstado('error')
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    )
+  }
 
   function generarCertificado() {
     const doc = new jsPDF()
@@ -303,7 +300,7 @@ export default function Carnet() {
               )}
               {gpsEstado === 'error' && (
                 <div style={{ textAlign: 'center', padding: '16px 0' }}>
-                  <div style={{ fontSize: 13, color: '#C0392B', marginBottom: 10 }}>No pudimos obtener tu ubicación. Intenta de nuevo.</div>
+                  <div style={{ fontSize: 13, color: '#C0392B', marginBottom: 10 }}>{gpsError || 'No pudimos obtener tu ubicación. Intenta de nuevo.'}</div>
                   <button onClick={() => setGpsEstado('idle')} style={{ background: '#FDECEA', color: '#C0392B', border: 'none', borderRadius: 8, padding: '8px 16px', fontSize: 13, cursor: 'pointer', fontFamily: 'sans-serif' }}>
                     Reintentar
                   </button>

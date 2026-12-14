@@ -10,11 +10,8 @@ export default function Sticker() {
 
   useEffect(() => {
     async function cargar() {
-      const { data } = await supabase
-        .from('stickers')
-        .select('*, mascotas(*), clinicas(*)')
-        .eq('codigo', codigo?.toUpperCase())
-        .single()
+      // Función pública de Supabase: devuelve solo nombre, teléfono y logo de la clínica y el slug si está activado
+      const { data } = await supabase.rpc('get_sticker', { p_codigo: codigo?.toUpperCase() })
 
       setSticker(data)
       setLoading(false)
