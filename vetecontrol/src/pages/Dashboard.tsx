@@ -13,6 +13,7 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true)
   const [stickersList, setStickersList] = useState<any[]>([])
   const [exportando, setExportando] = useState(false)
+  const [pinModal, setPinModal] = useState<{ nombre: string; pin: string } | null>(null)
 
   const [fNombre, setFNombre] = useState('')
   const [fRaza, setFRaza] = useState('')
@@ -187,21 +188,57 @@ export default function Dashboard() {
     setExportando(false)
   }
 
+  // Slug impredecible: nombre + 8 caracteres aleatorios (≈ 40 bits)
+  function generarSlug(nombre: string) {
+    const base = nombre.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '').slice(0, 20) || 'mascota'
+    const alfabeto = 'abcdefghijkmnpqrstuvwxyz23456789' // 32 símbolos, sin letras ni números confusos
+    const bytes = new Uint8Array(8)
+    crypto.getRandomValues(bytes)
+    const azar = Array.from(bytes, b => alfabeto[b & 31]).join('')
+    return `${base}-${azar}`
+  }
+
   async function crearMascota(e: any) {
     e.preventDefault()
     if (clinica.max_mascotas !== null && mascotas.length >= clinica.max_mascotas) {
       alert(`Tu plan permite hasta ${clinica.max_mascotas} mascotas. Contacta a VeteControl para subir de plan.`)
       return
     }
-    const slug = fNombre.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '')
-    await supabase.from('mascotas').insert({
+    const nombreCreada = fNombre
+    const { data: nueva, error } = await supabase.from('mascotas').insert({
       nombre: fNombre, raza: fRaza, sexo: fSexo, especie: fEspecie,
       fecha_nacimiento: fNacimiento || null, emoji: fEmoji,
-      slug: `${slug}-${Date.now().toString(36)}`, clinica_id: clinica.id,
+      slug: generarSlug(fNombre), clinica_id: clinica.id,
       telefono_dueno: fTelDueno || null, callmebot_apikey: fCallmebotKey || null
-    })
+    }).select('id').single()
+    if (error || !nueva) {
+      alert('No se pudo crear la mascota: ' + (error?.message || 'error desconocido'))
+      return
+    }
+    // PIN del dueño: se genera al crear y se muestra una sola vez
+    const { data: pin } = await supabase.rpc('generar_pin_mascota', { p_mascota_id: String(nueva.id) })
     resetFormMascota()
     setVista('mascotas')
+    cargarDatos()
+    if (typeof pin === 'string') setPinModal({ nombre: nombreCreada, pin })
+  }
+
+  async function restablecerPin(m: any) {
+    if (!confirm(`¿Generar un PIN nuevo para ${m.nombre}? El PIN anterior dejará de funcionar.`)) return
+    const { data: pin, error } = await supabase.rpc('generar_pin_mascota', { p_mascota_id: String(m.id) })
+    if (error || typeof pin !== 'string') { alert('No se pudo generar el PIN. Intenta de nuevo.'); return }
+    setPinModal({ nombre: m.nombre, pin })
+  }
+
+  async function cambiarModoPerdido(m: any) {
+    const nuevo = !m.modo_perdido
+    const msg = nuevo
+      ? `¿Marcar a ${m.nombre} como perdida? Se mostrará una alerta en su carnet.`
+      : `¿Marcar a ${m.nombre} como encontrada? Se quitará la alerta de su carnet.`
+    if (!confirm(msg)) return
+    const { error } = await supabase.from('mascotas').update({ modo_perdido: nuevo }).eq('id', m.id)
+    if (error) { alert('No se pudo actualizar. Intenta de nuevo.'); return }
     cargarDatos()
   }
 
@@ -308,7 +345,7 @@ export default function Dashboard() {
   async function cambiarPassword(e: any) {
     e.preventDefault()
     setErrorPass(''); setExitoPass(false)
-    if (nuevaPass.length < 6) { setErrorPass('La contraseña debe tener al menos 6 caracteres'); return }
+    if (nuevaPass.length < 8) { setErrorPass('La contraseña debe tener al menos 8 caracteres'); return }
     if (nuevaPass !== confirmarPass) { setErrorPass('Las contraseñas no coinciden'); return }
     setCambiandoPass(true)
     const { error } = await supabase.auth.updateUser({ password: nuevaPass })
@@ -432,7 +469,8 @@ export default function Dashboard() {
     <div style={{ padding: 40, fontFamily: 'sans-serif', textAlign: 'center', color: '#888' }}>
       <div style={{ fontSize: 32, marginBottom: 16 }}>🏥</div>
       <div style={{ fontSize: 16, fontWeight: 500, marginBottom: 8 }}>Clínica no configurada</div>
-      <div style={{ fontSize: 14 }}>Contacta a VeteControl para activar tu cuenta.</div>
+      <div style={{ fontSize: 14, marginBottom: 20 }}>Contacta a VeteControl para activar tu cuenta.</div>
+      <button onClick={cerrarSesion} style={{ background: '#1A1814', color: '#fff', border: 'none', borderRadius: 8, padding: '10px 18px', fontSize: 13, cursor: 'pointer' }}>Cerrar sesión</button>
     </div>
   )
 
@@ -557,6 +595,8 @@ export default function Dashboard() {
                   <button onClick={() => abrirHistorial(m)} style={btnClaro}>Historial</button>
                   <button onClick={() => abrirQR(m)} style={btnClaro}>Ver QR</button>
                   {clinicaActiva() && <button onClick={() => abrirEditar(m)} style={btnClaro}>Editar</button>}
+                  {clinicaActiva() && <button onClick={() => restablecerPin(m)} style={btnClaro}>🔑 PIN</button>}
+                  {clinicaActiva() && <button onClick={() => cambiarModoPerdido(m)} style={btnClaro}>{m.modo_perdido ? '✅ Encontrada' : '🆘 Perdida'}</button>}
                   {clinicaActiva() && <button onClick={() => eliminarMascota(m.id)} style={btnRojo}>Eliminar</button>}
                 </div>
               </div>
@@ -668,7 +708,7 @@ export default function Dashboard() {
             <div style={{ borderTop: '1px solid rgba(26,24,20,0.08)', margin: '28px 0' }} />
             <div style={{ fontSize: 14, fontWeight: 500, color: '#1A1814', marginBottom: 16 }}>🔒 Cambiar contraseña</div>
             <form onSubmit={cambiarPassword}>
-              <div style={fld}><label style={lbl}>Nueva contraseña</label><input type="password" style={inp} value={nuevaPass} onChange={e => setNuevaPass(e.target.value)} placeholder="Mínimo 6 caracteres" required /></div>
+              <div style={fld}><label style={lbl}>Nueva contraseña</label><input type="password" style={inp} value={nuevaPass} onChange={e => setNuevaPass(e.target.value)} placeholder="Mínimo 8 caracteres" required /></div>
               <div style={fld}><label style={lbl}>Confirmar contraseña</label><input type="password" style={inp} value={confirmarPass} onChange={e => setConfirmarPass(e.target.value)} placeholder="Repite la contraseña" required /></div>
               {errorPass && <div style={{ fontSize: 13, color: '#C0392B', marginBottom: 12 }}>{errorPass}</div>}
               {exitoPass && <div style={{ fontSize: 13, color: '#0F6E56', background: '#E8F5F0', borderRadius: 8, padding: '10px 14px', marginBottom: 12 }}>✅ Contraseña actualizada correctamente</div>}
@@ -852,6 +892,25 @@ export default function Dashboard() {
         )}
 
       </div>
+
+      {pinModal && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(26,24,20,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24, zIndex: 50 }}>
+          <div style={{ background: '#FDFCFA', borderRadius: 20, padding: 28, width: '100%', maxWidth: 340, textAlign: 'center', boxSizing: 'border-box' }}>
+            <div style={{ fontSize: 32, marginBottom: 8 }}>🔑</div>
+            <div style={{ fontSize: 18, fontWeight: 500, marginBottom: 6 }}>PIN de {pinModal.nombre}</div>
+            <div style={{ fontSize: 13, color: '#6B6760', marginBottom: 16, lineHeight: 1.5 }}>
+              Entrégaselo al dueño: lo necesitará para marcar a su mascota como perdida o encontrada. Por seguridad no se vuelve a mostrar; si lo olvida, genera uno nuevo.
+            </div>
+            <div style={{ fontSize: 36, letterSpacing: '0.3em', paddingLeft: '0.3em', fontFamily: 'monospace', fontWeight: 700, color: '#0F6E56', background: '#E8F5F0', borderRadius: 12, padding: '14px 0', marginBottom: 18 }}>
+              {pinModal.pin}
+            </div>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button onClick={() => navigator.clipboard?.writeText(pinModal.pin)} style={{ ...btnClaro, flex: 1, padding: 12 }}>Copiar</button>
+              <button onClick={() => setPinModal(null)} style={{ ...btnVerde, flex: 1, padding: 12 }}>Listo</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

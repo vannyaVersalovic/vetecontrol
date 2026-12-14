@@ -5,6 +5,7 @@ import Carnet from './pages/Carnet'
 import Login from './pages/Login'
 import Dashboard from './pages/Dashboard'
 import Sticker from './pages/Sticker'
+import ResetPassword from './pages/ResetPassword'
 
 function App() {
   const [user, setUser] = useState<any>(null)
@@ -15,9 +16,10 @@ function App() {
       setUser(data.user)
       setLoading(false)
     })
-    supabase.auth.onAuthStateChange((_e, session) => {
+    const { data: sub } = supabase.auth.onAuthStateChange((_e, session) => {
       setUser(session?.user ?? null)
     })
+    return () => sub.subscription.unsubscribe()
   }, [])
 
   if (loading) return <div>Cargando...</div>
@@ -28,8 +30,9 @@ function App() {
         <Route path="/" element={user ? <Dashboard /> : <Login />} />
         <Route path="/panel" element={user ? <Dashboard /> : <Login />} />
         <Route path="/carnet/:slug" element={<Carnet />} />
-        <Route path="*" element={<Navigate to="/" />} />
         <Route path="/s/:codigo" element={<Sticker />} />
+        <Route path="/reset-password" element={<ResetPassword />} />
+        <Route path="*" element={<Navigate to="/" />} />
       </Routes>
     </BrowserRouter>
   )

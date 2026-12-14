@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import type { FormEvent } from 'react'
 import { useParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import jsPDF from 'jspdf'
@@ -13,6 +14,12 @@ export default function Carnet() {
   // GPS
   const [gpsEstado, setGpsEstado] = useState<'idle' | 'cargando' | 'enviado' | 'error'>('idle')
   const [gpsError, setGpsError] = useState('')
+
+  // PIN del dueño para activar / desactivar el modo perdido
+  const [pinAccion, setPinAccion] = useState<'activar' | 'desactivar' | null>(null)
+  const [pin, setPin] = useState('')
+  const [pinError, setPinError] = useState('')
+  const [pinLoading, setPinLoading] = useState(false)
   const [mensajeGps, setMensajeGps] = useState('')
 
   useEffect(() => {
@@ -28,18 +35,31 @@ export default function Carnet() {
     cargar()
   }, [slug])
 
-  async function activarModoPerdido() {
-    if (!confirm(`¿Reportar a ${mascota.nombre} como mascota perdida? Esto activará una alerta visible para quien escanee el QR.`)) return
-    const { error } = await supabase.rpc('set_modo_perdido', { p_slug: slug, p_valor: true })
-    if (error) { alert('No se pudo activar el modo perdido. Intenta de nuevo.'); return }
-    window.location.reload()
+  function abrirPin(accion: 'activar' | 'desactivar') {
+    setPinAccion(accion)
+    setPin('')
+    setPinError('')
   }
 
-  async function desactivarModoPerdido() {
-    if (!confirm(`¿Marcar a ${mascota.nombre} como encontrada? Esto desactivará la alerta.`)) return
-    const { error } = await supabase.rpc('set_modo_perdido', { p_slug: slug, p_valor: false })
-    if (error) { alert('No se pudo desactivar el modo perdido. Intenta de nuevo.'); return }
-    window.location.reload()
+  async function confirmarPin(e: FormEvent) {
+    e.preventDefault()
+    if (!pinAccion) return
+    setPinError('')
+    setPinLoading(true)
+    const { data, error } = await supabase.rpc('set_modo_perdido', {
+      p_slug: slug, p_valor: pinAccion === 'activar', p_pin: pin.trim()
+    })
+    setPinLoading(false)
+    if (error) {
+      console.error('Error al cambiar el modo perdido:', error)
+      setPinError('No se pudo completar la acción. Intenta de nuevo.')
+      return
+    }
+    if (data === 'ok') { window.location.reload(); return }
+    if (data === 'pin_incorrecto') setPinError('PIN incorrecto.')
+    else if (data === 'bloqueado') setPinError('Demasiados intentos. Espera 15 minutos e intenta de nuevo.')
+    else if (data === 'sin_pin') setPinError('Esta mascota aún no tiene PIN. Pídele a tu veterinaria que lo genere.')
+    else setPinError('No se pudo completar la acción.')
   }
 
   async function reportarUbicacion() {
@@ -376,18 +396,45 @@ export default function Carnet() {
           </div>
         )}
 
-        {/* BOTÓN MODO PERDIDO */}
+        {/* BOTÓN MODO PERDIDO (requiere PIN del dueño) */}
         <div style={{ marginTop: 24, textAlign: 'center' }}>
-          {!mascota.modo_perdido ? (
-            <button onClick={activarModoPerdido}
+          {!pinAccion && (!mascota.modo_perdido ? (
+            <button onClick={() => abrirPin('activar')}
               style={{ background: 'none', border: '1px solid rgba(192,57,43,0.3)', borderRadius: 8, padding: '8px 16px', fontSize: 12, color: '#C0392B', cursor: 'pointer', fontFamily: 'sans-serif' }}>
               🆘 Reportar mascota perdida
             </button>
           ) : (
-            <button onClick={desactivarModoPerdido}
+            <button onClick={() => abrirPin('desactivar')}
               style={{ background: 'none', border: '1px solid rgba(15,110,86,0.3)', borderRadius: 8, padding: '8px 16px', fontSize: 12, color: '#0F6E56', cursor: 'pointer', fontFamily: 'sans-serif' }}>
               ✅ Marcar como encontrada
             </button>
+          ))}
+
+          {pinAccion && (
+            <form onSubmit={confirmarPin}
+              style={{ background: '#FDFCFA', border: '1px solid rgba(26,24,20,0.08)', borderRadius: 16, padding: 16, maxWidth: 300, margin: '0 auto', fontFamily: 'sans-serif' }}>
+              <div style={{ fontSize: 13, color: '#1A1814', fontWeight: 500, marginBottom: 4 }}>
+                {pinAccion === 'activar' ? `Reportar a ${mascota.nombre} como perdida` : `Marcar a ${mascota.nombre} como encontrada`}
+              </div>
+              <div style={{ fontSize: 12, color: '#6B6760', marginBottom: 12 }}>Ingresa el PIN que te entregó tu veterinaria</div>
+              <input
+                type="password" inputMode="numeric" autoComplete="off" maxLength={6} required autoFocus
+                value={pin} onChange={e => setPin(e.target.value.replace(/\D/g, ''))}
+                placeholder="PIN"
+                style={{ width: '100%', boxSizing: 'border-box', textAlign: 'center', letterSpacing: '0.4em', fontSize: 20, padding: '10px 14px', border: '1px solid rgba(26,24,20,0.14)', borderRadius: 10, background: '#F5F2ED', outline: 'none', marginBottom: 10 }}
+              />
+              {pinError && <div style={{ fontSize: 12, color: '#C0392B', marginBottom: 10 }}>{pinError}</div>}
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button type="button" onClick={() => setPinAccion(null)}
+                  style={{ flex: 1, background: '#F5F2ED', border: '1px solid rgba(26,24,20,0.14)', borderRadius: 8, padding: 10, fontSize: 13, cursor: 'pointer' }}>
+                  Cancelar
+                </button>
+                <button type="submit" disabled={pinLoading || pin.length < 4}
+                  style={{ flex: 1, background: '#0F6E56', color: '#fff', border: 'none', borderRadius: 8, padding: 10, fontSize: 13, cursor: 'pointer', opacity: pinLoading || pin.length < 4 ? 0.6 : 1 }}>
+                  {pinLoading ? 'Verificando...' : 'Confirmar'}
+                </button>
+              </div>
+            </form>
           )}
         </div>
 
