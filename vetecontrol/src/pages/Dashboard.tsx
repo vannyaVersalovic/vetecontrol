@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import jsPDF from 'jspdf'
 
-type Vista = 'mascotas' | 'nueva-mascota' | 'editar-mascota' | 'nueva-atencion' | 'historial' | 'qr' | 'clinica' | 'stickers'
+type Vista = 'mascotas' | 'nueva-mascota' | 'editar-mascota' | 'nueva-atencion' | 'historial' | 'qr' | 'clinica' | 'stickers' | 'avisos'
 
 export default function Dashboard() {
   const [mascotas, setMascotas] = useState<any[]>([])
@@ -13,6 +13,8 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true)
   const [stickersList, setStickersList] = useState<any[]>([])
   const [exportando, setExportando] = useState(false)
+  const [avisos, setAvisos] = useState<any[]>([])
+  const [avisosNuevosSet, setAvisosNuevosSet] = useState<Set<string>>(new Set())
   const [pinModal, setPinModal] = useState<{ nombre: string; pin: string } | null>(null)
 
   const [fNombre, setFNombre] = useState('')
@@ -72,6 +74,9 @@ export default function Dashboard() {
       setMascotas(m || [])
       const { data: st } = await supabase.from('stickers').select('*, mascotas(nombre, emoji, slug)').eq('clinica_id', c.id).order('created_at', { ascending: false })
       setStickersList(st || [])
+      // Avisos de mascotas perdidas (las políticas RLS limitan el resultado a tu clínica)
+      const { data: av } = await supabase.from('avisos_perdida').select('*').order('fecha', { ascending: false }).limit(50)
+      setAvisos(av || [])
     }
     setLoading(false)
   }
@@ -217,11 +222,16 @@ export default function Dashboard() {
       return
     }
     // PIN del dueño: se genera al crear y se muestra una sola vez
-    const { data: pin } = await supabase.rpc('generar_pin_mascota', { p_mascota_id: String(nueva.id) })
+    const { data: pin, error: pinError } = await supabase.rpc('generar_pin_mascota', { p_mascota_id: String(nueva.id) })
     resetFormMascota()
     setVista('mascotas')
     cargarDatos()
-    if (typeof pin === 'string') setPinModal({ nombre: nombreCreada, pin })
+    if (typeof pin === 'string') {
+      setPinModal({ nombre: nombreCreada, pin })
+    } else {
+      console.error('Error al generar el PIN:', pinError)
+      alert('La mascota se creó, pero no se pudo generar el PIN. Usa el botón "🔑 PIN" de su tarjeta para generarlo.')
+    }
   }
 
   async function restablecerPin(m: any) {
@@ -318,6 +328,23 @@ export default function Dashboard() {
   }
 
   function abrirStickers() { setVista('stickers') }
+
+  const claveAviso = (a: any) => `${a.mascota_id}|${a.fecha}`
+
+  async function abrirAvisos() {
+    // Recordamos cuáles eran nuevos para mostrarlos destacados, y luego los marcamos como leídos
+    setAvisosNuevosSet(new Set(avisos.filter(a => !a.leido).map(claveAviso)))
+    setVista('avisos')
+    if (avisos.some(a => !a.leido)) {
+      const { error } = await supabase.rpc('marcar_avisos_leidos')
+      if (!error) setAvisos(prev => prev.map(a => ({ ...a, leido: true })))
+    }
+  }
+
+  function telefonoWhatsapp(tel: string) {
+    const d = (tel || '').replace(/\D/g, '')
+    return d.length === 9 ? `56${d}` : d
+  }
 
   async function subirLogo(file: File) {
     setSubiendoLogo(true)
@@ -458,6 +485,7 @@ export default function Dashboard() {
   const inp: any = { width: '100%', padding: '10px 14px', border: '1px solid rgba(26,24,20,0.14)', borderRadius: 10, fontSize: 14, fontFamily: 'sans-serif', background: '#F5F2ED', outline: 'none', boxSizing: 'border-box' }
   const lbl: any = { fontSize: 12, fontWeight: 500, color: '#6B6760', display: 'block', marginBottom: 6 }
   const fld: any = { marginBottom: 14 }
+  const avisosNuevos = avisos.filter(a => !a.leido).length
   const btnVerde: any = { background: '#0F6E56', color: '#fff', border: 'none', borderRadius: 10, padding: '9px 16px', fontSize: 13, fontWeight: 500, cursor: 'pointer', fontFamily: 'sans-serif' }
   const btnClaro: any = { background: '#E8F5F0', color: '#0A4E3C', border: 'none', borderRadius: 8, padding: '7px 12px', fontSize: 12, fontWeight: 500, cursor: 'pointer', fontFamily: 'sans-serif' }
   const btnRojo: any = { background: '#FDECEA', color: '#C0392B', border: 'none', borderRadius: 8, padding: '7px 12px', fontSize: 12, fontWeight: 500, cursor: 'pointer', fontFamily: 'sans-serif' }
@@ -496,6 +524,9 @@ export default function Dashboard() {
           </div>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
+          <button onClick={abrirAvisos} style={{ background: 'rgba(255,255,255,0.12)', color: '#fff', border: '1px solid rgba(255,255,255,0.2)', borderRadius: 8, padding: '7px 14px', fontSize: 12, cursor: 'pointer', fontFamily: 'sans-serif' }}>
+            🔔 Avisos{avisosNuevos > 0 && <span style={{ background: '#E74C3C', color: '#fff', borderRadius: 100, padding: '1px 6px', fontSize: 10, marginLeft: 6, fontWeight: 700 }}>{avisosNuevos}</span>}
+          </button>
           <button onClick={abrirStickers} style={{ background: 'rgba(255,255,255,0.12)', color: '#fff', border: '1px solid rgba(255,255,255,0.2)', borderRadius: 8, padding: '7px 14px', fontSize: 12, cursor: 'pointer', fontFamily: 'sans-serif' }}>
             🏷️ Stickers
           </button>
@@ -605,6 +636,53 @@ export default function Dashboard() {
         )}
 
         {/* ── STICKERS ── */}
+        {vista === 'avisos' && (
+          <>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, margin: '20px 0 14px' }}>
+              <button onClick={() => setVista('mascotas')} style={{ background: 'none', border: 'none', fontSize: 20, cursor: 'pointer' }}>←</button>
+              <div style={{ flex: 1 }}>
+                <div style={{ fontSize: 18, fontWeight: 500 }}>Avisos de mascotas perdidas</div>
+                <div style={{ fontSize: 13, color: '#A8A5A0' }}>Ubicaciones enviadas por quien escaneó el QR</div>
+              </div>
+            </div>
+
+            {avisos.length === 0 && (
+              <div style={{ background: '#FDFCFA', border: '1px solid rgba(26,24,20,0.08)', borderRadius: 16, padding: 24, textAlign: 'center', color: '#6B6760', fontSize: 14, lineHeight: 1.5 }}>
+                Todavía no hay avisos. Cuando alguien escanee el QR de una mascota perdida y envíe su ubicación, aparecerá aquí.
+              </div>
+            )}
+
+            {avisos.map((a, i) => {
+              const m = mascotas.find(x => String(x.id) === String(a.mascota_id))
+              const mapa = `https://www.google.com/maps?q=${a.latitud},${a.longitud}`
+              const esNuevo = avisosNuevosSet.has(claveAviso(a))
+              const tel = m?.telefono_dueno ? telefonoWhatsapp(m.telefono_dueno) : ''
+              const textoWa = encodeURIComponent(`Hola, encontraron a ${m?.nombre || 'tu mascota'}. Ubicación: ${mapa}${a.mensaje ? `. Mensaje: ${a.mensaje}` : ''}`)
+              return (
+                <div key={i} style={{ background: '#FDFCFA', border: esNuevo ? '1px solid rgba(192,57,43,0.4)' : '1px solid rgba(26,24,20,0.08)', borderRadius: 16, padding: 16, marginBottom: 10 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+                    <div style={{ fontSize: 26 }}>{m?.emoji || '🐾'}</div>
+                    <div style={{ flex: 1 }}>
+                      <div style={{ fontSize: 15, fontWeight: 500 }}>{m?.nombre || 'Mascota'}</div>
+                      <div style={{ fontSize: 12, color: '#A8A5A0' }}>{a.fecha ? new Date(a.fecha).toLocaleString('es-CL', { dateStyle: 'medium', timeStyle: 'short' }) : ''}</div>
+                    </div>
+                    {esNuevo && <span style={{ background: '#FDECEA', color: '#C0392B', borderRadius: 100, padding: '3px 10px', fontSize: 11, fontWeight: 700 }}>Nuevo</span>}
+                  </div>
+                  {a.mensaje && (
+                    <div style={{ background: '#F5F2ED', borderRadius: 10, padding: '10px 12px', fontSize: 13, color: '#1A1814', marginBottom: 10, lineHeight: 1.5 }}>“{a.mensaje}”</div>
+                  )}
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <a href={mapa} target="_blank" rel="noreferrer" style={{ ...btnVerde, textDecoration: 'none', display: 'inline-block' }}>📍 Ver en el mapa</a>
+                    {tel && (
+                      <a href={`https://wa.me/${tel}?text=${textoWa}`} target="_blank" rel="noreferrer" style={{ ...btnClaro, textDecoration: 'none', display: 'inline-block', padding: '9px 14px' }}>💬 Avisar al dueño</a>
+                    )}
+                  </div>
+                </div>
+              )
+            })}
+          </>
+        )}
+
         {vista === 'stickers' && (
           <>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, margin: '20px 0 14px' }}>

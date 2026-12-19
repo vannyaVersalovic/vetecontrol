@@ -238,7 +238,7 @@ export default function Carnet() {
         <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 32 }}>
           <span style={{ fontSize: 11, letterSpacing: '0.18em', color: 'rgba(255,255,255,0.55)', textTransform: 'uppercase', fontWeight: 500 }}>VeteControl</span>
           <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.65)', background: 'rgba(255,255,255,0.12)', border: '1px solid rgba(255,255,255,0.18)', borderRadius: 100, padding: '4px 10px', fontWeight: 500 }}>
-            ● Ficha verificada
+            ● Registrada por su clínica
           </span>
         </div>
         <div style={{ fontSize: 44, color: '#fff', lineHeight: 1, marginBottom: 6 }}>{mascota.nombre}</div>
@@ -292,7 +292,7 @@ export default function Carnet() {
               {gpsEstado === 'idle' && (
                 <>
                   <textarea
-                    placeholder="Mensaje opcional (ej: está en el parque frente al mercado)"
+                    placeholder="Mensaje opcional (ej: está en el parque frente al mercado. Mi teléfono: +56 9 ...)"
                     value={mensajeGps}
                     onChange={e => setMensajeGps(e.target.value)}
                     style={{ width: '100%', padding: '10px 14px', border: '1px solid rgba(26,24,20,0.14)', borderRadius: 10, fontSize: 13, fontFamily: 'sans-serif', background: '#F5F2ED', outline: 'none', resize: 'vertical', minHeight: 70, boxSizing: 'border-box', marginBottom: 10 }}
@@ -302,7 +302,7 @@ export default function Carnet() {
                     📍 Enviar mi ubicación ahora
                   </button>
                   <div style={{ fontSize: 11, color: '#A8A5A0', textAlign: 'center', marginTop: 8 }}>
-                    Tu ubicación solo se usará para avisar al dueño
+                    El dueño verá tu ubicación y tu mensaje. Si quieres que te contacte, deja tu teléfono en el mensaje.
                   </div>
                 </>
               )}
@@ -447,7 +447,7 @@ export default function Carnet() {
 
         <div style={{ marginTop: 24, textAlign: 'center' }}>
           <div style={{ fontSize: 11, fontWeight: 500, letterSpacing: '0.16em', color: '#A8A5A0', textTransform: 'uppercase' }}>VeteControl</div>
-          <div style={{ fontSize: 11, color: '#A8A5A0', marginTop: 4 }}>vete.cl/{slug}</div>
+          <div style={{ fontSize: 11, color: '#A8A5A0', marginTop: 4 }}>{window.location.host}/carnet/{slug}</div>
         </div>
 
       </div>
