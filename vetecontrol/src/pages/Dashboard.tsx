@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import jsPDF from 'jspdf'
+import PanelMunicipal from './PanelMunicipal'
 
-type Vista = 'mascotas' | 'nueva-mascota' | 'editar-mascota' | 'nueva-atencion' | 'historial' | 'qr' | 'clinica' | 'stickers' | 'avisos'
+type Vista = 'mascotas' | 'nueva-mascota' | 'editar-mascota' | 'nueva-atencion' | 'historial' | 'qr' | 'clinica' | 'stickers' | 'avisos' | 'municipal'
 
 export default function Dashboard() {
   const [mascotas, setMascotas] = useState<any[]>([])
@@ -13,6 +14,7 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true)
   const [stickersList, setStickersList] = useState<any[]>([])
   const [exportando, setExportando] = useState(false)
+  const [esAdmin, setEsAdmin] = useState(true)
   const [avisos, setAvisos] = useState<any[]>([])
   const [avisosNuevosSet, setAvisosNuevosSet] = useState<Set<string>>(new Set())
   const [pinModal, setPinModal] = useState<{ nombre: string; pin: string } | null>(null)
@@ -67,9 +69,16 @@ export default function Dashboard() {
   async function cargarDatos() {
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return
-    const { data: c } = await supabase.from('clinicas').select('*').eq('user_id', user.id).single()
+    // Las políticas RLS solo devuelven clínicas de las que eres dueño o miembro del equipo
+    const { data: c } = await supabase.from('clinicas').select('*').order('tipo', { ascending: false }).limit(1).maybeSingle()
     setClinica(c)
     if (c) {
+      if (c.user_id === user.id) {
+        setEsAdmin(true)
+      } else {
+        const { data: mi } = await supabase.from('miembros_clinica').select('rol').eq('clinica_id', c.id).eq('user_id', user.id).maybeSingle()
+        setEsAdmin(mi?.rol === 'admin')
+      }
       const { data: m } = await supabase.from('mascotas').select('*').eq('clinica_id', c.id).order('created_at', { ascending: false })
       setMascotas(m || [])
       const { data: st } = await supabase.from('stickers').select('*, mascotas(nombre, emoji, slug)').eq('clinica_id', c.id).order('created_at', { ascending: false })
@@ -524,6 +533,11 @@ export default function Dashboard() {
           </div>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
+          {clinica?.tipo === 'municipal' && (
+            <button onClick={() => setVista('municipal')} style={{ background: 'rgba(255,255,255,0.12)', color: '#fff', border: '1px solid rgba(255,255,255,0.2)', borderRadius: 8, padding: '7px 14px', fontSize: 12, cursor: 'pointer', fontFamily: 'sans-serif' }}>
+              🏛️ Panel
+            </button>
+          )}
           <button onClick={abrirAvisos} style={{ background: 'rgba(255,255,255,0.12)', color: '#fff', border: '1px solid rgba(255,255,255,0.2)', borderRadius: 8, padding: '7px 14px', fontSize: 12, cursor: 'pointer', fontFamily: 'sans-serif' }}>
             🔔 Avisos{avisosNuevos > 0 && <span style={{ background: '#E74C3C', color: '#fff', borderRadius: 100, padding: '1px 6px', fontSize: 10, marginLeft: 6, fontWeight: 700 }}>{avisosNuevos}</span>}
           </button>
@@ -531,7 +545,7 @@ export default function Dashboard() {
             🏷️ Stickers
           </button>
           <button onClick={abrirClinica} style={{ background: 'rgba(255,255,255,0.12)', color: '#fff', border: '1px solid rgba(255,255,255,0.2)', borderRadius: 8, padding: '7px 14px', fontSize: 12, cursor: 'pointer', fontFamily: 'sans-serif' }}>
-            ⚙️ Mi clínica
+            {clinica?.tipo === 'municipal' ? '⚙️ Mi programa' : '⚙️ Mi clínica'}
           </button>
           <button onClick={cerrarSesion} style={{ background: 'rgba(255,255,255,0.12)', color: '#fff', border: '1px solid rgba(255,255,255,0.2)', borderRadius: 8, padding: '7px 14px', fontSize: 12, cursor: 'pointer', fontFamily: 'sans-serif' }}>
             Salir
@@ -636,6 +650,8 @@ export default function Dashboard() {
         )}
 
         {/* ── STICKERS ── */}
+        {vista === 'municipal' && clinica?.tipo === 'municipal' && <PanelMunicipal onVolver={() => setVista('mascotas')} />}
+
         {vista === 'avisos' && (
           <>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, margin: '20px 0 14px' }}>
@@ -760,6 +776,8 @@ export default function Dashboard() {
               <button onClick={() => setVista('mascotas')} style={{ background: 'none', border: 'none', fontSize: 20, cursor: 'pointer' }}>←</button>
               <div style={{ fontSize: 18, fontWeight: 500 }}>Mi clínica</div>
             </div>
+            {esAdmin ? (
+              <>
             <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 24, padding: '16px', background: '#F5F2ED', borderRadius: 12 }}>
               <div style={{ width: 72, height: 72, borderRadius: 16, background: '#E8F5F0', border: '2px solid rgba(15,110,86,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', flexShrink: 0 }}>
                 {cLogoUrl ? <img src={cLogoUrl} alt="logo" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <span style={{ fontSize: 32 }}>🏥</span>}
@@ -784,6 +802,15 @@ export default function Dashboard() {
               </button>
             </form>
             <div style={{ borderTop: '1px solid rgba(26,24,20,0.08)', margin: '28px 0' }} />
+              </>
+            ) : (
+              <>
+                <div style={{ fontSize: 13, color: '#6B6760', background: '#F5F2ED', borderRadius: 12, padding: 14, marginBottom: 24, lineHeight: 1.5 }}>
+                  Solo los administradores pueden editar los datos y el logo. Aquí puedes cambiar tu contraseña.
+                </div>
+                <div style={{ borderTop: '1px solid rgba(26,24,20,0.08)', margin: '0 0 24px' }} />
+              </>
+            )}
             <div style={{ fontSize: 14, fontWeight: 500, color: '#1A1814', marginBottom: 16 }}>🔒 Cambiar contraseña</div>
             <form onSubmit={cambiarPassword}>
               <div style={fld}><label style={lbl}>Nueva contraseña</label><input type="password" style={inp} value={nuevaPass} onChange={e => setNuevaPass(e.target.value)} placeholder="Mínimo 8 caracteres" required /></div>

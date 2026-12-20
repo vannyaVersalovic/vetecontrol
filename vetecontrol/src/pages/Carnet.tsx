@@ -302,7 +302,7 @@ export default function Carnet() {
                     📍 Enviar mi ubicación ahora
                   </button>
                   <div style={{ fontSize: 11, color: '#A8A5A0', textAlign: 'center', marginTop: 8 }}>
-                    El dueño verá tu ubicación y tu mensaje. Si quieres que te contacte, deja tu teléfono en el mensaje.
+                    El dueño verá tu ubicación y tu mensaje. Si quieres que te contacte, deja tu teléfono en el mensaje. Si tu comuna participa, la municipalidad solo verá la zona aproximada, sin tu mensaje.
                   </div>
                 </>
               )}
