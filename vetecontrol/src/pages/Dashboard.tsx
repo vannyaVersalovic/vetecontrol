@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import jsPDF from 'jspdf'
-import PanelMunicipal from './PanelMunicipal'
+const PanelMunicipal = lazy(() => import('./PanelMunicipal'))
 
 type Vista = 'mascotas' | 'nueva-mascota' | 'editar-mascota' | 'nueva-atencion' | 'historial' | 'qr' | 'clinica' | 'stickers' | 'avisos' | 'municipal'
 
@@ -650,7 +650,11 @@ export default function Dashboard() {
         )}
 
         {/* ── STICKERS ── */}
-        {vista === 'municipal' && clinica?.tipo === 'municipal' && <PanelMunicipal onVolver={() => setVista('mascotas')} />}
+        {vista === 'municipal' && clinica?.tipo === 'municipal' && (
+          <Suspense fallback={<div style={{ padding: 24, textAlign: 'center', color: '#6B6760' }}>Cargando panel...</div>}>
+            <PanelMunicipal onVolver={() => setVista('mascotas')} />
+          </Suspense>
+        )}
 
         {vista === 'avisos' && (
           <>

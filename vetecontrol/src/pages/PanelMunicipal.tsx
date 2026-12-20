@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
+import MapaAlertas from './MapaAlertas'
+import type { Foco } from './MapaAlertas'
 
 interface PerdidaActiva {
   nombre: string
@@ -83,10 +85,6 @@ function fmtFecha(f?: string | null) {
   return new Date(f).toLocaleString('es-CL', { dateStyle: 'medium', timeStyle: 'short' })
 }
 
-function enlaceMapa(lat: number, lng: number) {
-  return `https://www.google.com/maps?q=${lat},${lng}`
-}
-
 function Kpi({ valor, etiqueta, destacado }: { valor: string | number; etiqueta: string; destacado?: boolean }) {
   return (
     <div style={{ ...card, marginBottom: 0, textAlign: 'center', borderColor: destacado ? 'rgba(192,57,43,0.35)' : 'rgba(26,24,20,0.08)' }}>
@@ -100,6 +98,7 @@ export default function PanelMunicipal({ onVolver }: { onVolver: () => void }) {
   const [panel, setPanel] = useState<Panel | null>(null)
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState('')
+  const [foco, setFoco] = useState<Foco | null>(null)
 
   async function cargar() {
     setCargando(true)
@@ -163,6 +162,9 @@ export default function PanelMunicipal({ onVolver }: { onVolver: () => void }) {
     <>
       {cabecera}
 
+      <div style={titulo}>Mapa de alertas</div>
+      <MapaAlertas perdidas={panel.perdidas_activas} avisos={panel.avisos_recientes} foco={foco} />
+
       <div style={titulo}>Mascotas perdidas en la comuna</div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 10 }}>
         <Kpi valor={comuna.perdidas_activas} etiqueta="Perdidas ahora" destacado={comuna.perdidas_activas > 0} />
@@ -224,7 +226,7 @@ export default function PanelMunicipal({ onVolver }: { onVolver: () => void }) {
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             {p.ultima_latitud !== null && p.ultima_longitud !== null && (
-              <a href={enlaceMapa(p.ultima_latitud, p.ultima_longitud)} target="_blank" rel="noreferrer" style={botonMapa}>📍 Ver zona</a>
+              <button onClick={() => setFoco({ tipo: 'perdida', indice: i, n: Date.now() })} style={{ ...botonMapa, border: 'none', cursor: 'pointer' }}>📍 Ver en el mapa</button>
             )}
             {p.clinica_telefono && <a href={`tel:${p.clinica_telefono}`} style={botonClaro}>📞 Llamar a la clínica</a>}
           </div>
@@ -242,7 +244,7 @@ export default function PanelMunicipal({ onVolver }: { onVolver: () => void }) {
             <div style={{ fontSize: 14, fontWeight: 500 }}>{a.nombre}</div>
             <div style={{ fontSize: 12, color: '#A8A5A0' }}>{fmtFecha(a.fecha)} · {a.clinica}</div>
           </div>
-          <a href={enlaceMapa(a.latitud, a.longitud)} target="_blank" rel="noreferrer" style={botonMapa}>📍 Zona</a>
+          <button onClick={() => setFoco({ tipo: 'aviso', indice: i, n: Date.now() })} style={{ ...botonMapa, border: 'none', cursor: 'pointer' }}>📍 En el mapa</button>
         </div>
       ))}
 
