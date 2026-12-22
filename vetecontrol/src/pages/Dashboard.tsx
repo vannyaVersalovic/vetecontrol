@@ -16,7 +16,7 @@ export default function Dashboard() {
   const [exportando, setExportando] = useState(false)
   const [esAdmin, setEsAdmin] = useState(true)
   const [avisos, setAvisos] = useState<any[]>([])
-  const [avisosNuevosSet, setAvisosNuevosSet] = useState<Set<string>>(new Set())
+  const [filtroAvisos, setFiltroAvisos] = useState<'activos' | 'historial'>('activos')
   const [pinModal, setPinModal] = useState<{ nombre: string; pin: string } | null>(null)
 
   const [fNombre, setFNombre] = useState('')
@@ -338,16 +338,34 @@ export default function Dashboard() {
 
   function abrirStickers() { setVista('stickers') }
 
-  const claveAviso = (a: any) => `${a.mascota_id}|${a.fecha}`
+  // Un aviso sin estado (antes de ejecutar el SQL 07) se considera nuevo
+  const estadoDe = (a: any): 'nuevo' | 'avisado' | 'resuelto' => a.estado || 'nuevo'
 
-  async function abrirAvisos() {
-    // Recordamos cuáles eran nuevos para mostrarlos destacados, y luego los marcamos como leídos
-    setAvisosNuevosSet(new Set(avisos.filter(a => !a.leido).map(claveAviso)))
+  function abrirAvisos() {
+    setFiltroAvisos('activos')
     setVista('avisos')
-    if (avisos.some(a => !a.leido)) {
-      const { error } = await supabase.rpc('marcar_avisos_leidos')
-      if (!error) setAvisos(prev => prev.map(a => ({ ...a, leido: true })))
-    }
+  }
+
+  async function marcarAvisado(a: any) {
+    // Se llama al abrir WhatsApp; solo cambia el estado si el aviso era nuevo
+    if (estadoDe(a) !== 'nuevo') return
+    const { error } = await supabase.rpc('marcar_aviso_avisado', { p_aviso_id: String(a.id) })
+    if (error) { console.error('No se pudo marcar como avisado:', error); return }
+    setAvisos(prev => prev.map(x => x.id === a.id ? { ...x, estado: 'avisado', avisado_en: new Date().toISOString() } : x))
+  }
+
+  async function descartarAviso(a: any) {
+    if (!confirm('¿Descartar este aviso? Dejará de mostrarse en tu bandeja y en el panel municipal.')) return
+    const { error } = await supabase.rpc('descartar_aviso', { p_aviso_id: String(a.id) })
+    if (error) { alert('No se pudo descartar el aviso. Intenta de nuevo.'); return }
+    setAvisos(prev => prev.map(x => x.id === a.id ? { ...x, descartado: true } : x))
+  }
+
+  async function cerrarAvisosAntiguos() {
+    if (!confirm('¿Cerrar todos los avisos activos de más de 7 días? Pasarán a "resuelto".')) return
+    const { error } = await supabase.rpc('cerrar_avisos_antiguos', { p_dias: 7 })
+    if (error) { alert('No se pudieron cerrar los avisos. Intenta de nuevo.'); return }
+    cargarDatos()
   }
 
   function telefonoWhatsapp(tel: string) {
@@ -494,7 +512,7 @@ export default function Dashboard() {
   const inp: any = { width: '100%', padding: '10px 14px', border: '1px solid rgba(26,24,20,0.14)', borderRadius: 10, fontSize: 14, fontFamily: 'sans-serif', background: '#F5F2ED', outline: 'none', boxSizing: 'border-box' }
   const lbl: any = { fontSize: 12, fontWeight: 500, color: '#6B6760', display: 'block', marginBottom: 6 }
   const fld: any = { marginBottom: 14 }
-  const avisosNuevos = avisos.filter(a => !a.leido).length
+  const avisosNuevos = avisos.filter(a => estadoDe(a) === 'nuevo' && !a.descartado).length
   const btnVerde: any = { background: '#0F6E56', color: '#fff', border: 'none', borderRadius: 10, padding: '9px 16px', fontSize: 13, fontWeight: 500, cursor: 'pointer', fontFamily: 'sans-serif' }
   const btnClaro: any = { background: '#E8F5F0', color: '#0A4E3C', border: 'none', borderRadius: 8, padding: '7px 12px', fontSize: 12, fontWeight: 500, cursor: 'pointer', fontFamily: 'sans-serif' }
   const btnRojo: any = { background: '#FDECEA', color: '#C0392B', border: 'none', borderRadius: 8, padding: '7px 12px', fontSize: 12, fontWeight: 500, cursor: 'pointer', fontFamily: 'sans-serif' }
@@ -656,52 +674,86 @@ export default function Dashboard() {
           </Suspense>
         )}
 
-        {vista === 'avisos' && (
-          <>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12, margin: '20px 0 14px' }}>
-              <button onClick={() => setVista('mascotas')} style={{ background: 'none', border: 'none', fontSize: 20, cursor: 'pointer' }}>←</button>
-              <div style={{ flex: 1 }}>
-                <div style={{ fontSize: 18, fontWeight: 500 }}>Avisos de mascotas perdidas</div>
-                <div style={{ fontSize: 13, color: '#A8A5A0' }}>Ubicaciones enviadas por quien escaneó el QR</div>
-              </div>
-            </div>
-
-            {avisos.length === 0 && (
-              <div style={{ background: '#FDFCFA', border: '1px solid rgba(26,24,20,0.08)', borderRadius: 16, padding: 24, textAlign: 'center', color: '#6B6760', fontSize: 14, lineHeight: 1.5 }}>
-                Todavía no hay avisos. Cuando alguien escanee el QR de una mascota perdida y envíe su ubicación, aparecerá aquí.
-              </div>
-            )}
-
-            {avisos.map((a, i) => {
-              const m = mascotas.find(x => String(x.id) === String(a.mascota_id))
-              const mapa = `https://www.google.com/maps?q=${a.latitud},${a.longitud}`
-              const esNuevo = avisosNuevosSet.has(claveAviso(a))
-              const tel = m?.telefono_dueno ? telefonoWhatsapp(m.telefono_dueno) : ''
-              const textoWa = encodeURIComponent(`Hola, encontraron a ${m?.nombre || 'tu mascota'}. Ubicación: ${mapa}${a.mensaje ? `. Mensaje: ${a.mensaje}` : ''}`)
-              return (
-                <div key={i} style={{ background: '#FDFCFA', border: esNuevo ? '1px solid rgba(192,57,43,0.4)' : '1px solid rgba(26,24,20,0.08)', borderRadius: 16, padding: 16, marginBottom: 10 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-                    <div style={{ fontSize: 26 }}>{m?.emoji || '🐾'}</div>
-                    <div style={{ flex: 1 }}>
-                      <div style={{ fontSize: 15, fontWeight: 500 }}>{m?.nombre || 'Mascota'}</div>
-                      <div style={{ fontSize: 12, color: '#A8A5A0' }}>{a.fecha ? new Date(a.fecha).toLocaleString('es-CL', { dateStyle: 'medium', timeStyle: 'short' }) : ''}</div>
-                    </div>
-                    {esNuevo && <span style={{ background: '#FDECEA', color: '#C0392B', borderRadius: 100, padding: '3px 10px', fontSize: 11, fontWeight: 700 }}>Nuevo</span>}
-                  </div>
-                  {a.mensaje && (
-                    <div style={{ background: '#F5F2ED', borderRadius: 10, padding: '10px 12px', fontSize: 13, color: '#1A1814', marginBottom: 10, lineHeight: 1.5 }}>“{a.mensaje}”</div>
-                  )}
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    <a href={mapa} target="_blank" rel="noreferrer" style={{ ...btnVerde, textDecoration: 'none', display: 'inline-block' }}>📍 Ver en el mapa</a>
-                    {tel && (
-                      <a href={`https://wa.me/${tel}?text=${textoWa}`} target="_blank" rel="noreferrer" style={{ ...btnClaro, textDecoration: 'none', display: 'inline-block', padding: '9px 14px' }}>💬 Avisar al dueño</a>
-                    )}
-                  </div>
+        {vista === 'avisos' && (() => {
+          const activos = avisos.filter(a => estadoDe(a) !== 'resuelto' && !a.descartado)
+          const historial = avisos.filter(a => estadoDe(a) === 'resuelto' || a.descartado)
+          const lista = filtroAvisos === 'activos' ? activos : historial
+          const chip = (activo: boolean) => ({ background: activo ? '#0F6E56' : '#F5F2ED', color: activo ? '#fff' : '#6B6760', border: 'none', borderRadius: 100, padding: '6px 14px', fontSize: 12, cursor: 'pointer' })
+          const fmt = (f?: string) => f ? new Date(f).toLocaleString('es-CL', { dateStyle: 'medium', timeStyle: 'short' }) : ''
+          return (
+            <>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12, margin: '20px 0 14px' }}>
+                <button onClick={() => setVista('mascotas')} style={{ background: 'none', border: 'none', fontSize: 20, cursor: 'pointer' }}>←</button>
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontSize: 18, fontWeight: 500 }}>Avisos de mascotas perdidas</div>
+                  <div style={{ fontSize: 13, color: '#A8A5A0' }}>Ubicaciones enviadas por quien escaneó el QR</div>
                 </div>
-              )
-            })}
-          </>
-        )}
+              </div>
+
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+                <button onClick={() => setFiltroAvisos('activos')} style={chip(filtroAvisos === 'activos')}>Activos ({activos.length})</button>
+                <button onClick={() => setFiltroAvisos('historial')} style={chip(filtroAvisos === 'historial')}>Historial ({historial.length})</button>
+                {filtroAvisos === 'activos' && activos.length > 0 && clinicaActiva() && (
+                  <button onClick={cerrarAvisosAntiguos} style={{ ...chip(false), marginLeft: 'auto' }}>Cerrar los de más de 7 días</button>
+                )}
+              </div>
+
+              {lista.length === 0 && (
+                <div style={{ background: '#FDFCFA', border: '1px solid rgba(26,24,20,0.08)', borderRadius: 16, padding: 24, textAlign: 'center', color: '#6B6760', fontSize: 14, lineHeight: 1.5 }}>
+                  {filtroAvisos === 'activos'
+                    ? 'No hay avisos activos. Cuando alguien escanee el QR de una mascota perdida y envíe su ubicación, aparecerá aquí.'
+                    : 'Todavía no hay avisos resueltos ni descartados.'}
+                </div>
+              )}
+
+              {lista.map((a, i) => {
+                const m = mascotas.find(x => String(x.id) === String(a.mascota_id))
+                const estado = estadoDe(a)
+                const mapa = `https://www.google.com/maps?q=${a.latitud},${a.longitud}`
+                const tel = m?.telefono_dueno ? telefonoWhatsapp(m.telefono_dueno) : ''
+                const textoWa = encodeURIComponent(`Hola, encontraron a ${m?.nombre || 'tu mascota'}. Ubicación: ${mapa}${a.mensaje ? `. Mensaje: ${a.mensaje}` : ''}${a.telefono_contacto ? `. Teléfono de contacto: ${a.telefono_contacto}` : ''}`)
+                const etiqueta = a.descartado
+                  ? { texto: 'Descartado', fondo: '#F5F2ED', color: '#6B6760' }
+                  : estado === 'nuevo' ? { texto: 'Nuevo', fondo: '#FDECEA', color: '#C0392B' }
+                  : estado === 'avisado' ? { texto: 'Avisado', fondo: '#E8F0FA', color: '#2471A3' }
+                  : { texto: 'Resuelto', fondo: '#E8F5F0', color: '#0F6E56' }
+                const activo = estado !== 'resuelto' && !a.descartado
+                return (
+                  <div key={a.id ?? i} style={{ background: '#FDFCFA', border: estado === 'nuevo' && !a.descartado ? '1px solid rgba(192,57,43,0.4)' : '1px solid rgba(26,24,20,0.08)', borderRadius: 16, padding: 16, marginBottom: 10, opacity: activo ? 1 : 0.8 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+                      <div style={{ fontSize: 26 }}>{m?.emoji || '🐾'}</div>
+                      <div style={{ flex: 1 }}>
+                        <div style={{ fontSize: 15, fontWeight: 500 }}>{m?.nombre || 'Mascota'}</div>
+                        <div style={{ fontSize: 12, color: '#A8A5A0' }}>{fmt(a.fecha)}</div>
+                      </div>
+                      <span style={{ background: etiqueta.fondo, color: etiqueta.color, borderRadius: 100, padding: '3px 10px', fontSize: 11, fontWeight: 700 }}>{etiqueta.texto}</span>
+                    </div>
+                    {a.mensaje && (
+                      <div style={{ background: '#F5F2ED', borderRadius: 10, padding: '10px 12px', fontSize: 13, color: '#1A1814', marginBottom: 10, lineHeight: 1.5 }}>“{a.mensaje}”</div>
+                    )}
+                    {a.telefono_contacto && (
+                      <div style={{ fontSize: 13, color: '#1A1814', marginBottom: 10 }}>
+                        📞 Contacto de quien la encontró: <a href={`tel:${a.telefono_contacto}`} style={{ color: '#0F6E56' }}>{a.telefono_contacto}</a>
+                      </div>
+                    )}
+                    {estado === 'avisado' && a.avisado_en && (
+                      <div style={{ fontSize: 12, color: '#6B6760', marginBottom: 10 }}>Dueño avisado el {fmt(a.avisado_en)}</div>
+                    )}
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <a href={mapa} target="_blank" rel="noreferrer" style={{ ...btnVerde, textDecoration: 'none', display: 'inline-block' }}>📍 Ver en el mapa</a>
+                      {activo && tel && (
+                        <a href={`https://wa.me/${tel}?text=${textoWa}`} target="_blank" rel="noreferrer" onClick={() => marcarAvisado(a)} style={{ ...btnClaro, textDecoration: 'none', display: 'inline-block', padding: '9px 14px' }}>💬 Avisar al dueño</a>
+                      )}
+                      {activo && clinicaActiva() && (
+                        <button onClick={() => descartarAviso(a)} style={{ ...btnClaro, background: '#F5F2ED', color: '#6B6760' }}>Descartar</button>
+                      )}
+                    </div>
+                  </div>
+                )
+              })}
+            </>
+          )
+        })()}
 
         {vista === 'stickers' && (
           <>

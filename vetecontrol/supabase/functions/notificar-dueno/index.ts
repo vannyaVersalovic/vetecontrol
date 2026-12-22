@@ -6,6 +6,9 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 }
 
+// Máximo de avisos por mascota en una hora
+const MAX_AVISOS_POR_HORA = 3
+
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
@@ -41,6 +44,17 @@ serve(async (req) => {
     return json({ error: 'Ubicación inválida' }, 400)
   }
 
+  // Teléfono de contacto opcional de quien encontró la mascota
+  let telefonoContacto: string | null = null
+  if (typeof payload?.telefono_contacto === 'string' && payload.telefono_contacto.trim()) {
+    const limpio = payload.telefono_contacto.trim().replace(/[^\d+]/g, '')
+    const digitos = limpio.replace(/\D/g, '')
+    if (digitos.length < 8 || digitos.length > 15 || limpio.slice(1).includes('+')) {
+      return json({ ok: false, error: 'telefono_invalido' })
+    }
+    telefonoContacto = limpio
+  }
+
   // Cliente con service role: el teléfono y la apikey del dueño se leen aquí, nunca en el navegador
   const supabase = createClient(
     Deno.env.get('SUPABASE_URL')!,
@@ -58,21 +72,21 @@ serve(async (req) => {
     return json({ error: 'Mascota no disponible' }, 404)
   }
 
-  // Límite anti-spam: máximo 5 avisos por mascota cada 10 minutos
-  const desde = new Date(Date.now() - 10 * 60 * 1000).toISOString()
+  // Límite anti-spam: máximo 3 avisos por mascota por hora (el cuarto se rechaza)
+  const desde = new Date(Date.now() - 60 * 60 * 1000).toISOString()
   const { count } = await supabase
     .from('avisos_perdida')
     .select('mascota_id', { count: 'exact', head: true })
     .eq('mascota_id', m.id)
     .gte('fecha', desde)
-  if ((count ?? 0) >= 5) {
-    return json({ error: 'Demasiados avisos, intenta en unos minutos' }, 429)
+  if ((count ?? 0) >= MAX_AVISOS_POR_HORA) {
+    return json({ ok: false, limite: true })
   }
 
-  // Guardar el aviso
+  // Guardar el aviso (queda en estado "nuevo")
   const { error: insErr } = await supabase
     .from('avisos_perdida')
-    .insert({ mascota_id: m.id, latitud: lat, longitud: lng, mensaje })
+    .insert({ mascota_id: m.id, latitud: lat, longitud: lng, mensaje, telefono_contacto: telefonoContacto })
   if (insErr) {
     return json({ error: 'No se pudo guardar el aviso' }, 500)
   }
@@ -81,9 +95,9 @@ serve(async (req) => {
   let whatsapp = false
   if (m.telefono_dueno && m.callmebot_apikey) {
     const mapsUrl = `https://maps.google.com/?q=${lat},${lng}`
-    const texto = mensaje
-      ? `🐾 ¡Encontraron a ${m.nombre}! Mensaje: "${mensaje}". Ver ubicación: ${mapsUrl}`
-      : `🐾 ¡Encontraron a ${m.nombre}! Ver ubicación: ${mapsUrl}`
+    let texto = `🐾 ¡Encontraron a ${m.nombre}! Ver ubicación: ${mapsUrl}`
+    if (mensaje) texto += `. Mensaje: "${mensaje}"`
+    if (telefonoContacto) texto += `. Teléfono de contacto: ${telefonoContacto}`
     const url = `https://api.callmebot.com/whatsapp.php?phone=${encodeURIComponent(m.telefono_dueno)}&text=${encodeURIComponent(texto)}&apikey=${encodeURIComponent(m.callmebot_apikey)}`
     try {
       const res = await fetch(url)

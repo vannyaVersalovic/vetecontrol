@@ -12,7 +12,7 @@ export default function Carnet() {
   const [loading, setLoading] = useState(true)
 
   // GPS
-  const [gpsEstado, setGpsEstado] = useState<'idle' | 'cargando' | 'enviado' | 'error'>('idle')
+  const [gpsEstado, setGpsEstado] = useState<'idle' | 'cargando' | 'enviado' | 'limite' | 'error'>('idle')
   const [gpsError, setGpsError] = useState('')
 
   // PIN del dueño para activar / desactivar el modo perdido
@@ -21,6 +21,8 @@ export default function Carnet() {
   const [pinError, setPinError] = useState('')
   const [pinLoading, setPinLoading] = useState(false)
   const [mensajeGps, setMensajeGps] = useState('')
+  const [telefonoContacto, setTelefonoContacto] = useState('')
+  const [telError, setTelError] = useState('')
 
   useEffect(() => {
     async function cargar() {
@@ -64,6 +66,13 @@ export default function Carnet() {
 
   async function reportarUbicacion() {
     setGpsError('')
+    setTelError('')
+    // Teléfono de contacto opcional: entre 8 y 15 dígitos
+    const digitos = telefonoContacto.replace(/\D/g, '')
+    if (telefonoContacto.trim() && (digitos.length < 8 || digitos.length > 15)) {
+      setTelError('Revisa tu teléfono: debe tener entre 8 y 15 dígitos.')
+      return
+    }
     if (!navigator.geolocation) {
       setGpsError('Tu navegador no permite obtener la ubicación.')
       setGpsEstado('error')
@@ -78,8 +87,18 @@ export default function Carnet() {
         // La función del servidor guarda el aviso y notifica al dueño.
         // El teléfono y la apikey del dueño ya no pasan por el navegador.
         const { data, error } = await supabase.functions.invoke('notificar-dueno', {
-          body: { slug, latitud: latitude, longitud: longitude, mensaje: mensajeGps || null }
+          body: { slug, latitud: latitude, longitud: longitude, mensaje: mensajeGps || null, telefono_contacto: telefonoContacto.trim() || null }
         })
+        if (data?.limite) {
+          // Ya se recibieron varios avisos de esta mascota en la última hora
+          setGpsEstado('limite')
+          return
+        }
+        if (data?.error === 'telefono_invalido') {
+          setTelError('Revisa tu teléfono: debe tener entre 8 y 15 dígitos.')
+          setGpsEstado('idle')
+          return
+        }
         if (error || !data?.ok) {
           // Si la función respondió con error, intentamos leer el motivo que devolvió
           let detalle: unknown = null
@@ -292,17 +311,28 @@ export default function Carnet() {
               {gpsEstado === 'idle' && (
                 <>
                   <textarea
-                    placeholder="Mensaje opcional (ej: está en el parque frente al mercado. Mi teléfono: +56 9 ...)"
+                    placeholder="Mensaje opcional (ej: está en el parque frente al mercado)"
                     value={mensajeGps}
                     onChange={e => setMensajeGps(e.target.value)}
                     style={{ width: '100%', padding: '10px 14px', border: '1px solid rgba(26,24,20,0.14)', borderRadius: 10, fontSize: 13, fontFamily: 'sans-serif', background: '#F5F2ED', outline: 'none', resize: 'vertical', minHeight: 70, boxSizing: 'border-box', marginBottom: 10 }}
                   />
+                  <input
+                    type="tel" inputMode="tel" autoComplete="tel"
+                    placeholder="Tu teléfono de contacto (opcional)"
+                    value={telefonoContacto}
+                    onChange={e => { setTelefonoContacto(e.target.value); setTelError('') }}
+                    style={{ width: '100%', padding: '10px 14px', border: '1px solid rgba(26,24,20,0.14)', borderRadius: 10, fontSize: 13, fontFamily: 'sans-serif', background: '#F5F2ED', outline: 'none', boxSizing: 'border-box', marginBottom: 4 }}
+                  />
+                  <div style={{ fontSize: 11, color: '#A8A5A0', marginBottom: 10, lineHeight: 1.4 }}>
+                    Si lo dejas, lo verán la clínica y el dueño de la mascota. No se muestra públicamente.
+                  </div>
+                  {telError && <div style={{ fontSize: 12, color: '#C0392B', marginBottom: 10 }}>{telError}</div>}
                   <button onClick={reportarUbicacion}
                     style={{ width: '100%', background: '#C0392B', color: '#fff', border: 'none', borderRadius: 12, padding: '14px', fontSize: 15, fontWeight: 700, cursor: 'pointer', fontFamily: 'sans-serif' }}>
                     📍 Enviar mi ubicación ahora
                   </button>
                   <div style={{ fontSize: 11, color: '#A8A5A0', textAlign: 'center', marginTop: 8 }}>
-                    El dueño verá tu ubicación y tu mensaje. Si quieres que te contacte, deja tu teléfono en el mensaje. Si tu comuna participa, la municipalidad solo verá la zona aproximada, sin tu mensaje.
+                    El dueño y su clínica verán tu ubicación y tu mensaje. Si tu comuna participa, la municipalidad solo verá la zona aproximada, sin tu mensaje ni tu teléfono.
                   </div>
                 </>
               )}
@@ -316,6 +346,13 @@ export default function Carnet() {
                   <div style={{ fontSize: 32, marginBottom: 8 }}>✅</div>
                   <div style={{ fontSize: 15, fontWeight: 500, color: '#0F6E56' }}>¡Ubicación enviada!</div>
                   <div style={{ fontSize: 13, color: '#6B6760', marginTop: 4 }}>El dueño de {mascota.nombre} fue notificado. ¡Muchas gracias!</div>
+                </div>
+              )}
+              {gpsEstado === 'limite' && (
+                <div style={{ textAlign: 'center', padding: '16px 0' }}>
+                  <div style={{ fontSize: 32, marginBottom: 8 }}>🙏</div>
+                  <div style={{ fontSize: 15, fontWeight: 500, color: '#0F6E56' }}>¡Gracias por ayudar!</div>
+                  <div style={{ fontSize: 13, color: '#6B6760', marginTop: 4, lineHeight: 1.5 }}>Ya recibimos varios avisos de {mascota.nombre} y su dueño fue notificado. No necesitas enviar más por ahora.</div>
                 </div>
               )}
               {gpsEstado === 'error' && (
