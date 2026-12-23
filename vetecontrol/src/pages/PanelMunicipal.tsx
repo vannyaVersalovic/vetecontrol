@@ -14,6 +14,8 @@ interface PerdidaActiva {
   ultimo_aviso: string | null
   ultima_latitud: number | null
   ultima_longitud: number | null
+  ultimo_mensaje?: string | null
+  ultimo_telefono_contacto?: string | null
 }
 
 interface AvisoReciente {
@@ -23,10 +25,13 @@ interface AvisoReciente {
   fecha: string
   latitud: number
   longitud: number
+  mensaje?: string | null
+  telefono_contacto?: string | null
 }
 
 interface Panel {
   municipalidad: { nombre: string; comuna: string }
+  config: { ver_mensaje_avisos: boolean; ver_telefono_avisos: boolean; puede_configurar: boolean }
   programa: {
     mascotas: number
     atenciones_total: number
@@ -99,6 +104,7 @@ export default function PanelMunicipal({ onVolver }: { onVolver: () => void }) {
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState('')
   const [foco, setFoco] = useState<Foco | null>(null)
+  const [guardandoConfig, setGuardandoConfig] = useState(false)
 
   async function cargar() {
     setCargando(true)
@@ -116,17 +122,31 @@ export default function PanelMunicipal({ onVolver }: { onVolver: () => void }) {
 
   useEffect(() => { cargar() }, [])
 
+  async function cambiarOpcion(verMensaje: boolean, verTelefono: boolean) {
+    setGuardandoConfig(true)
+    const { error } = await supabase.rpc('configurar_privacidad_municipal', { p_ver_mensaje: verMensaje, p_ver_telefono: verTelefono })
+    setGuardandoConfig(false)
+    if (error) { alert('No se pudo guardar la opción. Intenta de nuevo.'); return }
+    cargar()
+  }
+
   function descargarCSV() {
     if (!panel) return
+    const conMensaje = panel.config.ver_mensaje_avisos
+    const conTelefono = panel.config.ver_telefono_avisos
+    const extra = (m?: string | null, t?: string | null) => [...(conMensaje ? [m ?? ''] : []), ...(conTelefono ? [t ?? ''] : [])]
     const filas: string[][] = [
-      ['Tipo', 'Mascota', 'Especie', 'Raza', 'Clínica', 'Fecha', 'Latitud (aprox.)', 'Longitud (aprox.)'],
+      ['Tipo', 'Mascota', 'Especie', 'Raza', 'Clínica', 'Fecha', 'Latitud (aprox.)', 'Longitud (aprox.)',
+        ...(conMensaje ? ['Mensaje'] : []), ...(conTelefono ? ['Teléfono de contacto'] : [])],
     ]
     panel.perdidas_activas.forEach(p => filas.push([
       'Perdida activa', p.nombre, p.especie ?? '', p.raza ?? '', p.clinica, p.desde,
       String(p.ultima_latitud ?? ''), String(p.ultima_longitud ?? ''),
+      ...extra(p.ultimo_mensaje, p.ultimo_telefono_contacto),
     ]))
     panel.avisos_recientes.forEach(a => filas.push([
       'Aviso de ubicación', a.nombre, '', '', a.clinica, a.fecha, String(a.latitud), String(a.longitud),
+      ...extra(a.mensaje, a.telefono_contacto),
     ]))
     // Separador ";" y BOM para que Excel en español lo abra bien
     const csv = '\ufeff' + filas.map(f => f.map(c => `"${String(c).replace(/"/g, '""')}"`).join(';')).join('\r\n')
@@ -224,6 +244,12 @@ export default function PanelMunicipal({ onVolver }: { onVolver: () => void }) {
             Clínica: {p.clinica}
             {p.ultimo_aviso && <><br />Último aviso de ubicación: {fmtFecha(p.ultimo_aviso)}</>}
           </div>
+          {p.ultimo_mensaje && (
+            <div style={{ background: '#F5F2ED', borderRadius: 10, padding: '8px 10px', fontSize: 12, color: '#1A1814', marginBottom: 10, lineHeight: 1.5 }}>“{p.ultimo_mensaje}”</div>
+          )}
+          {p.ultimo_telefono_contacto && (
+            <div style={{ fontSize: 12, color: '#1A1814', marginBottom: 10 }}>📞 Contacto de quien la encontró: <a href={`tel:${p.ultimo_telefono_contacto}`} style={{ color: '#0F6E56' }}>{p.ultimo_telefono_contacto}</a></div>
+          )}
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             {p.ultima_latitud !== null && p.ultima_longitud !== null && (
               <button onClick={() => setFoco({ tipo: 'perdida', indice: i, n: Date.now() })} style={{ ...botonMapa, border: 'none', cursor: 'pointer' }}>📍 Ver en el mapa</button>
@@ -243,14 +269,38 @@ export default function PanelMunicipal({ onVolver }: { onVolver: () => void }) {
           <div style={{ flex: 1 }}>
             <div style={{ fontSize: 14, fontWeight: 500 }}>{a.nombre}</div>
             <div style={{ fontSize: 12, color: '#A8A5A0' }}>{fmtFecha(a.fecha)} · {a.clinica}</div>
+            {a.mensaje && <div style={{ fontSize: 12, color: '#1A1814', marginTop: 4 }}>“{a.mensaje}”</div>}
+            {a.telefono_contacto && <div style={{ fontSize: 12, marginTop: 4 }}>📞 <a href={`tel:${a.telefono_contacto}`} style={{ color: '#0F6E56' }}>{a.telefono_contacto}</a></div>}
           </div>
           <button onClick={() => setFoco({ tipo: 'aviso', indice: i, n: Date.now() })} style={{ ...botonMapa, border: 'none', cursor: 'pointer' }}>📍 En el mapa</button>
         </div>
       ))}
 
+      {panel.config.puede_configurar && (
+        <div style={{ ...card, marginTop: 20 }}>
+          <div style={{ fontSize: 14, fontWeight: 500, marginBottom: 4 }}>🔒 Privacidad de los avisos</div>
+          <div style={{ fontSize: 12, color: '#6B6760', lineHeight: 1.5, marginBottom: 12 }}>
+            Quien encuentra una mascota puede dejar un mensaje y un teléfono. Por defecto la municipalidad no los ve; tú decides si quieres verlos.
+          </div>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13, marginBottom: 10, cursor: 'pointer' }}>
+            <input type="checkbox" checked={panel.config.ver_mensaje_avisos} disabled={guardandoConfig}
+              onChange={e => cambiarOpcion(e.target.checked, panel.config.ver_telefono_avisos)} style={{ width: 18, height: 18 }} />
+            Ver el mensaje de quien encontró la mascota
+          </label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13, cursor: 'pointer' }}>
+            <input type="checkbox" checked={panel.config.ver_telefono_avisos} disabled={guardandoConfig}
+              onChange={e => cambiarOpcion(panel.config.ver_mensaje_avisos, e.target.checked)} style={{ width: 18, height: 18 }} />
+            Ver su teléfono de contacto
+          </label>
+        </div>
+      )}
+
       <div style={{ fontSize: 11, color: '#A8A5A0', lineHeight: 1.5, margin: '20px 0 8px' }}>
-        De las clínicas privadas solo se muestran alertas mínimas de mascotas perdidas: sin datos del dueño ni mensajes,
-        y con ubicaciones aproximadas (unos 100 m). Cada clínica puede dejar de compartir sus alertas.
+        De las clínicas privadas solo se muestran alertas mínimas de mascotas perdidas, sin datos del dueño ni fichas, y con ubicaciones aproximadas (unos 100 m).
+        {panel.config.ver_mensaje_avisos || panel.config.ver_telefono_avisos
+          ? ' Tienes activada la opción de ver el mensaje y/o el teléfono de quien encontró la mascota.'
+          : ' El mensaje y el teléfono de quien encontró la mascota no se muestran.'}
+        {' '}Cada clínica puede dejar de compartir sus alertas.
       </div>
     </>
   )

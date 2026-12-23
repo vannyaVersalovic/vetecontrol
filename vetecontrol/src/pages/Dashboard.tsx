@@ -5,7 +5,7 @@ const PanelMunicipal = lazy(() => import('./PanelMunicipal'))
 
 type Vista = 'mascotas' | 'nueva-mascota' | 'editar-mascota' | 'nueva-atencion' | 'historial' | 'qr' | 'clinica' | 'stickers' | 'avisos' | 'municipal'
 
-export default function Dashboard() {
+export default function Dashboard({ onPlataforma }: { onPlataforma?: () => void } = {}) {
   const [mascotas, setMascotas] = useState<any[]>([])
   const [clinica, setClinica] = useState<any>(null)
   const [vista, setVista] = useState<Vista>('mascotas')
@@ -525,6 +525,7 @@ export default function Dashboard() {
       <div style={{ fontSize: 32, marginBottom: 16 }}>🏥</div>
       <div style={{ fontSize: 16, fontWeight: 500, marginBottom: 8 }}>Clínica no configurada</div>
       <div style={{ fontSize: 14, marginBottom: 20 }}>Contacta a VeteControl para activar tu cuenta.</div>
+      {onPlataforma && <button onClick={onPlataforma} style={{ background: '#0F6E56', color: '#fff', border: 'none', borderRadius: 8, padding: '10px 18px', fontSize: 13, cursor: 'pointer', marginRight: 8 }}>🛡️ Plataforma</button>}
       <button onClick={cerrarSesion} style={{ background: '#1A1814', color: '#fff', border: 'none', borderRadius: 8, padding: '10px 18px', fontSize: 13, cursor: 'pointer' }}>Cerrar sesión</button>
     </div>
   )
@@ -551,6 +552,11 @@ export default function Dashboard() {
           </div>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
+          {onPlataforma && (
+            <button onClick={onPlataforma} style={{ background: 'rgba(255,255,255,0.12)', color: '#fff', border: '1px solid rgba(255,255,255,0.2)', borderRadius: 8, padding: '7px 14px', fontSize: 12, cursor: 'pointer', fontFamily: 'sans-serif' }}>
+              🛡️ Plataforma
+            </button>
+          )}
           {clinica?.tipo === 'municipal' && (
             <button onClick={() => setVista('municipal')} style={{ background: 'rgba(255,255,255,0.12)', color: '#fff', border: '1px solid rgba(255,255,255,0.2)', borderRadius: 8, padding: '7px 14px', fontSize: 12, cursor: 'pointer', fontFamily: 'sans-serif' }}>
               🏛️ Panel

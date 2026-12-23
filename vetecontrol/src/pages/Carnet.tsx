@@ -324,7 +324,7 @@ export default function Carnet() {
                     style={{ width: '100%', padding: '10px 14px', border: '1px solid rgba(26,24,20,0.14)', borderRadius: 10, fontSize: 13, fontFamily: 'sans-serif', background: '#F5F2ED', outline: 'none', boxSizing: 'border-box', marginBottom: 4 }}
                   />
                   <div style={{ fontSize: 11, color: '#A8A5A0', marginBottom: 10, lineHeight: 1.4 }}>
-                    Si lo dejas, lo verán la clínica y el dueño de la mascota. No se muestra públicamente.
+                    Si lo dejas, lo verán la clínica y el dueño de la mascota (y la municipalidad, solo si lo tiene activado). No se muestra públicamente.
                   </div>
                   {telError && <div style={{ fontSize: 12, color: '#C0392B', marginBottom: 10 }}>{telError}</div>}
                   <button onClick={reportarUbicacion}
@@ -332,7 +332,7 @@ export default function Carnet() {
                     📍 Enviar mi ubicación ahora
                   </button>
                   <div style={{ fontSize: 11, color: '#A8A5A0', textAlign: 'center', marginTop: 8 }}>
-                    El dueño y su clínica verán tu ubicación y tu mensaje. Si tu comuna participa, la municipalidad solo verá la zona aproximada, sin tu mensaje ni tu teléfono.
+                    El dueño y su clínica verán tu ubicación, tu mensaje y tu teléfono. Si tu comuna participa, la municipalidad verá la zona aproximada y, solo si tiene activada esa opción, también tu mensaje y tu teléfono.
                   </div>
                 </>
               )}
