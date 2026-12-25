@@ -47,10 +47,18 @@ const btnVerde = { background: '#0F6E56', color: '#fff', border: 'none', borderR
 const btnClaro = { background: '#E8F5F0', color: '#0F6E56', border: 'none', borderRadius: 8, padding: '7px 12px', fontSize: 12, cursor: 'pointer' }
 const btnGris = { background: '#F5F2ED', color: '#6B6760', border: 'none', borderRadius: 8, padding: '7px 12px', fontSize: 12, cursor: 'pointer' }
 
+const PLANES = [
+  { id: 'trial', nombre: 'Trial (prueba gratis)', dias: 7, stickers: 0 },
+  { id: 'inicio', nombre: 'Inicio', dias: 30, stickers: 20 },
+  { id: 'pro', nombre: 'Pro', dias: 30, stickers: 50 },
+  { id: 'clinica', nombre: 'Clínica', dias: 30, stickers: 100 },
+]
+
 const ETIQUETA_TIPO: Record<string, string> = { clinica: 'Clínica', vet_independiente: 'Vet. independiente', municipal: 'Municipalidad' }
 const ACCIONES: Record<string, string> = {
   crear_municipalidad: 'Creó una municipalidad',
   crear_usuario: 'Creó un usuario',
+  crear_clinica: 'Creó una clínica o veterinario/a',
   reasignar_encargado: 'Reasignó al encargado/a',
   desactivar_usuario: 'Desactivó un usuario',
   reactivar_usuario: 'Reactivó un usuario',
@@ -83,6 +91,19 @@ export default function PanelPlataforma({ onIrAClinica }: { onIrAClinica?: () =>
   const [mComuna, setMComuna] = useState('')
   const [mRegion, setMRegion] = useState('')
   const [mEmail, setMEmail] = useState('')
+  const [mLat, setMLat] = useState('')
+  const [mLng, setMLng] = useState('')
+
+  // Crear clínica / veterinario independiente
+  const [creandoClinica, setCreandoClinica] = useState(false)
+  const [cNombre, setCNombre] = useState('')
+  const [cTipo, setCTipo] = useState<'clinica' | 'vet_independiente'>('clinica')
+  const [cTelefono, setCTelefono] = useState('')
+  const [cDireccion, setCDireccion] = useState('')
+  const [cComuna, setCComuna] = useState('')
+  const [cEmail, setCEmail] = useState('')
+  const [cPlan, setCPlan] = useState('trial')
+  const [cDias, setCDias] = useState('7')
   const [ocupado, setOcupado] = useState(false)
 
   // Usuarios de una organización
@@ -130,12 +151,32 @@ export default function PanelPlataforma({ onIrAClinica }: { onIrAClinica?: () =>
     e.preventDefault()
     setOcupado(true); setError(''); setMensaje('')
     const { data, error } = await llamarFuncion<{ email: string; password_provisoria: string }>('admin-usuarios', {
-      accion: 'crear_municipalidad', nombre: mNombre, comuna: mComuna, region: mRegion, encargado_email: mEmail,
+      accion: 'crear_municipalidad', nombre: mNombre, comuna: mComuna, region: mRegion, encargado_email: mEmail, lat: mLat, lng: mLng,
     })
     setOcupado(false)
     if (error || !data) { setError(error || 'No se pudo crear la municipalidad.'); return }
     setCredenciales({ email: data.email, password: data.password_provisoria, titulo: 'Municipalidad creada' })
-    setCreandoMuni(false); setMNombre(''); setMComuna(''); setMRegion(''); setMEmail('')
+    setCreandoMuni(false); setMNombre(''); setMComuna(''); setMRegion(''); setMEmail(''); setMLat(''); setMLng('')
+    cargarOrgs()
+  }
+
+  function elegirPlan(id: string) {
+    setCPlan(id)
+    setCDias(String(PLANES.find(p => p.id === id)?.dias ?? 30))
+  }
+
+  async function crearClinica(e: FormEvent) {
+    e.preventDefault()
+    setOcupado(true); setError(''); setMensaje('')
+    const { data, error } = await llamarFuncion<{ email: string; password_provisoria: string }>('admin-usuarios', {
+      accion: 'crear_clinica', nombre: cNombre, tipo: cTipo, telefono: cTelefono, direccion: cDireccion,
+      comuna: cComuna, owner_email: cEmail, plan: cPlan, dias: Number(cDias),
+    })
+    setOcupado(false)
+    if (error || !data) { setError(error || 'No se pudo crear la clínica.'); return }
+    setCredenciales({ email: data.email, password: data.password_provisoria, titulo: 'Clínica creada' })
+    setCreandoClinica(false)
+    setCNombre(''); setCTelefono(''); setCDireccion(''); setCComuna(''); setCEmail(''); setCTipo('clinica'); elegirPlan('trial')
     cargarOrgs()
   }
 
@@ -215,15 +256,49 @@ export default function PanelPlataforma({ onIrAClinica }: { onIrAClinica?: () =>
 
         {pestana === 'organizaciones' && (
           <>
-            {!creandoMuni ? (
-              <button onClick={() => setCreandoMuni(true)} style={{ ...btnVerde, marginBottom: 12 }}>➕ Crear municipalidad</button>
-            ) : (
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+              {!creandoMuni && <button onClick={() => { setCreandoMuni(true); setCreandoClinica(false) }} style={btnVerde}>➕ Crear municipalidad</button>}
+              {!creandoClinica && <button onClick={() => { setCreandoClinica(true); setCreandoMuni(false) }} style={btnVerde}>➕ Crear clínica o veterinario/a</button>}
+            </div>
+
+            {creandoClinica && (
+              <form onSubmit={crearClinica} style={card}>
+                <div style={{ fontSize: 15, fontWeight: 500, marginBottom: 10 }}>Nueva clínica o veterinario/a</div>
+                <select style={input} value={cTipo} onChange={e => setCTipo(e.target.value as 'clinica' | 'vet_independiente')}>
+                  <option value="clinica">Clínica veterinaria</option>
+                  <option value="vet_independiente">Veterinario/a independiente</option>
+                </select>
+                <input style={input} placeholder="Nombre" value={cNombre} onChange={e => setCNombre(e.target.value)} required maxLength={120} />
+                <input style={input} placeholder="Teléfono (ej: 56912345678)" value={cTelefono} onChange={e => setCTelefono(e.target.value)} maxLength={30} />
+                <input style={input} placeholder="Dirección" value={cDireccion} onChange={e => setCDireccion(e.target.value)} maxLength={200} />
+                <input style={input} placeholder="Comuna (ej: Curicó)" value={cComuna} onChange={e => setCComuna(e.target.value)} maxLength={80} />
+                <input style={input} type="email" placeholder="Correo del administrador/a" value={cEmail} onChange={e => setCEmail(e.target.value)} required />
+                <select style={input} value={cPlan} onChange={e => elegirPlan(e.target.value)}>
+                  {PLANES.map(p => <option key={p.id} value={p.id}>{p.nombre}</option>)}
+                </select>
+                <input style={input} type="number" min={1} max={400} placeholder="Días de suscripción" value={cDias} onChange={e => setCDias(e.target.value)} required />
+                <div style={{ fontSize: 12, color: '#6B6760', marginBottom: 10, lineHeight: 1.5 }}>
+                  Se crearán {PLANES.find(p => p.id === cPlan)?.stickers ?? 0} stickers QR de regalo y una contraseña provisoria para el administrador/a.
+                </div>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button type="submit" disabled={ocupado} style={{ ...btnVerde, opacity: ocupado ? 0.7 : 1 }}>{ocupado ? 'Creando...' : 'Crear'}</button>
+                  <button type="button" onClick={() => setCreandoClinica(false)} style={btnGris}>Cancelar</button>
+                </div>
+              </form>
+            )}
+
+            {creandoMuni && (
               <form onSubmit={crearMunicipalidad} style={card}>
                 <div style={{ fontSize: 15, fontWeight: 500, marginBottom: 10 }}>Nueva municipalidad</div>
                 <input style={input} placeholder="Nombre (ej: Ilustre Municipalidad de Curicó)" value={mNombre} onChange={e => setMNombre(e.target.value)} required maxLength={120} />
                 <input style={input} placeholder="Comuna (ej: Curicó)" value={mComuna} onChange={e => setMComuna(e.target.value)} required maxLength={80} />
                 <input style={input} placeholder="Región (opcional)" value={mRegion} onChange={e => setMRegion(e.target.value)} maxLength={80} />
                 <input style={input} type="email" placeholder="Correo del encargado/a" value={mEmail} onChange={e => setMEmail(e.target.value)} required />
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <input style={input} inputMode="decimal" placeholder="Latitud del centro del mapa (opcional)" value={mLat} onChange={e => setMLat(e.target.value)} />
+                  <input style={input} inputMode="decimal" placeholder="Longitud (opcional)" value={mLng} onChange={e => setMLng(e.target.value)} />
+                </div>
+                <div style={{ fontSize: 11, color: '#A8A5A0', marginBottom: 8 }}>Ejemplo Curicó: -34.9857 y -71.2394. Sin coordenadas, el mapa se ajusta a los puntos.</div>
                 <div style={{ fontSize: 12, color: '#6B6760', marginBottom: 10 }}>Se creará su programa municipal y una contraseña provisoria para el encargado/a.</div>
                 <div style={{ display: 'flex', gap: 8 }}>
                   <button type="submit" disabled={ocupado} style={{ ...btnVerde, opacity: ocupado ? 0.7 : 1 }}>{ocupado ? 'Creando...' : 'Crear'}</button>

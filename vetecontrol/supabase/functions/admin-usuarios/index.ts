@@ -43,6 +43,19 @@ function correoValido(email: unknown): email is string {
   return typeof email === 'string' && email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
 }
 
+// Crea el usuario en Auth con una contraseña provisoria; devuelve el usuario o una respuesta de error
+async function crearUsuarioAuth(admin: any, email: string) {
+  const password = generarPassword()
+  const { data: creado, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true })
+  if (error || !creado?.user) {
+    if (error && (error.status === 422 || /already|registered|exists/i.test(error.message))) {
+      return { respuesta: json({ error: 'Ya existe una cuenta con ese correo.' }, 409) }
+    }
+    return { respuesta: json({ error: 'No se pudo crear el usuario.' }, 400) }
+  }
+  return { usuario: creado.user, password }
+}
+
 // Los errores de las funciones gestion_* llegan como mensaje de la base de datos
 function errorDeBase(mensaje: string) {
   if (/No autorizado/i.test(mensaje)) return json({ error: 'No tienes permiso para hacer esto.' }, 403)
@@ -112,27 +125,71 @@ serve(async (req) => {
         return json({ error: 'Datos inválidos' }, 400)
       }
 
+      // Centro del mapa (opcional): latitud y longitud juntas
+      const hayLat = body.lat !== undefined && body.lat !== null && String(body.lat).trim() !== ''
+      const hayLng = body.lng !== undefined && body.lng !== null && String(body.lng).trim() !== ''
+      let lat: number | null = null
+      let lng: number | null = null
+      if (hayLat || hayLng) {
+        lat = Number(body.lat)
+        lng = Number(body.lng)
+        if (!hayLat || !hayLng || !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+          return json({ error: 'Las coordenadas no son válidas (indica latitud y longitud).' }, 400)
+        }
+      }
+
       const { data: esSuper } = await admin.rpc('gestion_es_superadmin', { p_actor: actor })
       if (!esSuper) return json({ error: 'No tienes permiso para hacer esto.' }, 403)
 
-      const password = generarPassword()
-      const { data: creado, error: crearError } = await admin.auth.admin.createUser({ email, password, email_confirm: true })
-      if (crearError || !creado?.user) {
-        if (crearError && (crearError.status === 422 || /already|registered|exists/i.test(crearError.message))) {
-          return json({ error: 'Ya existe una cuenta con ese correo.' }, 409)
-        }
-        return json({ error: 'No se pudo crear el usuario.' }, 400)
-      }
+      const nuevo = await crearUsuarioAuth(admin, email)
+      if (nuevo.respuesta) return nuevo.respuesta
 
       const { data: resultado, error: regError } = await admin.rpc('gestion_registrar_municipalidad', {
         p_actor: actor, p_nombre: nombre, p_comuna: comuna, p_region: region,
-        p_encargado_id: creado.user.id, p_encargado_email: email,
+        p_encargado_id: nuevo.usuario.id, p_encargado_email: email, p_lat: lat, p_lng: lng,
       })
       if (regError) {
-        await admin.auth.admin.deleteUser(creado.user.id)
+        await admin.auth.admin.deleteUser(nuevo.usuario.id)
         return errorDeBase(regError.message)
       }
-      return json({ ok: true, email, password_provisoria: password, ...resultado })
+      return json({ ok: true, email, password_provisoria: nuevo.password, ...resultado })
+    }
+
+    // ----- Crear una clínica o un veterinario independiente -----
+    case 'crear_clinica': {
+      const email = typeof body.owner_email === 'string' ? body.owner_email.trim().toLowerCase() : ''
+      const nombre = String(body.nombre ?? '').trim()
+      const tipo = String(body.tipo ?? '')
+      const plan = String(body.plan ?? '')
+      const dias = Number(body.dias)
+      const telefono = String(body.telefono ?? '').trim()
+      const direccion = String(body.direccion ?? '').trim()
+      const comuna = String(body.comuna ?? '').trim()
+      if (!correoValido(email) || !nombre || nombre.length > 120 || telefono.length > 30 || direccion.length > 200 || comuna.length > 80) {
+        return json({ error: 'Datos inválidos' }, 400)
+      }
+      if (!['clinica', 'vet_independiente'].includes(tipo) || !['trial', 'inicio', 'pro', 'clinica'].includes(plan)) {
+        return json({ error: 'Datos inválidos' }, 400)
+      }
+      if (!Number.isInteger(dias) || dias < 1 || dias > 400) {
+        return json({ error: 'Los días de suscripción deben estar entre 1 y 400.' }, 400)
+      }
+
+      const { data: esSuper } = await admin.rpc('gestion_es_superadmin', { p_actor: actor })
+      if (!esSuper) return json({ error: 'No tienes permiso para hacer esto.' }, 403)
+
+      const nuevo = await crearUsuarioAuth(admin, email)
+      if (nuevo.respuesta) return nuevo.respuesta
+
+      const { data: resultado, error: regError } = await admin.rpc('gestion_registrar_clinica', {
+        p_actor: actor, p_nombre: nombre, p_tipo: tipo, p_telefono: telefono, p_direccion: direccion, p_comuna: comuna,
+        p_plan: plan, p_dias: dias, p_owner_id: nuevo.usuario.id, p_owner_email: email,
+      })
+      if (regError) {
+        await admin.auth.admin.deleteUser(nuevo.usuario.id)
+        return errorDeBase(regError.message)
+      }
+      return json({ ok: true, email, password_provisoria: nuevo.password, ...resultado })
     }
 
     // ----- Reasignar al encargado/a de un programa municipal -----

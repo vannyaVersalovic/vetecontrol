@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import jsPDF from 'jspdf'
 const PanelMunicipal = lazy(() => import('./PanelMunicipal'))
@@ -15,6 +15,7 @@ export default function Dashboard({ onPlataforma }: { onPlataforma?: () => void 
   const [stickersList, setStickersList] = useState<any[]>([])
   const [exportando, setExportando] = useState(false)
   const [esAdmin, setEsAdmin] = useState(true)
+  const vistaInicialAplicada = useRef(false)
   const [avisos, setAvisos] = useState<any[]>([])
   const [filtroAvisos, setFiltroAvisos] = useState<'activos' | 'historial'>('activos')
   const [pinModal, setPinModal] = useState<{ nombre: string; pin: string } | null>(null)
@@ -73,6 +74,11 @@ export default function Dashboard({ onPlataforma }: { onPlataforma?: () => void 
     const { data: c } = await supabase.from('clinicas').select('*').order('tipo', { ascending: false }).limit(1).maybeSingle()
     setClinica(c)
     if (c) {
+      // El equipo municipal entra directo a su panel; las clínicas, a sus mascotas
+      if (c.tipo === 'municipal' && !vistaInicialAplicada.current) {
+        vistaInicialAplicada.current = true
+        setVista('municipal')
+      }
       if (c.user_id === user.id) {
         setEsAdmin(true)
       } else {

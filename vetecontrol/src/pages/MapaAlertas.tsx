@@ -86,7 +86,8 @@ function popupAviso(a: PuntoAviso) {
   </div>`
 }
 
-export default function MapaAlertas({ perdidas, avisos, foco }: { perdidas: PuntoPerdida[]; avisos: PuntoAviso[]; foco: Foco | null }) {
+export default function MapaAlertas({ perdidas, avisos, foco, centro }: { perdidas: PuntoPerdida[]; avisos: PuntoAviso[]; foco: Foco | null; centro?: { lat: number | null; lng: number | null } | null }) {
+  const centroInicial: [number, number] = centro && centro.lat !== null && centro.lng !== null ? [centro.lat, centro.lng] : CENTRO_DEFECTO
   const contenedor = useRef<HTMLDivElement | null>(null)
   const mapa = useRef<L.Map | null>(null)
   const capaPerdidas = useRef<L.LayerGroup | null>(null)
@@ -101,7 +102,7 @@ export default function MapaAlertas({ perdidas, avisos, foco }: { perdidas: Punt
   // Crear el mapa una sola vez
   useEffect(() => {
     if (!contenedor.current) return
-    const m = L.map(contenedor.current, { scrollWheelZoom: false }).setView(CENTRO_DEFECTO, 13)
+    const m = L.map(contenedor.current, { scrollWheelZoom: false }).setView(centroInicial, 13)
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
       attribution: '&copy; Colaboradores de OpenStreetMap',
@@ -151,7 +152,8 @@ export default function MapaAlertas({ perdidas, avisos, foco }: { perdidas: Punt
     perdidas.forEach(p => { if (p.ultima_latitud !== null && p.ultima_longitud !== null) puntos.push([p.ultima_latitud, p.ultima_longitud]) })
     avisos.forEach(a => puntos.push([a.latitud, a.longitud]))
     if (puntos.length > 0) m.fitBounds(L.latLngBounds(puntos), { padding: [40, 40], maxZoom: 16 })
-    else m.setView(CENTRO_DEFECTO, 13)
+    else m.setView(centroInicial, 13)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [perdidas, avisos])
 
   // Enfocar un punto cuando se pulsa "Ver en el mapa" en las listas

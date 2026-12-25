@@ -31,6 +31,7 @@ interface AvisoReciente {
 
 interface Panel {
   municipalidad: { nombre: string; comuna: string }
+  centro?: { lat: number | null; lng: number | null }
   config: { ver_mensaje_avisos: boolean; ver_telefono_avisos: boolean; puede_configurar: boolean }
   programa: {
     mascotas: number
@@ -183,7 +184,7 @@ export default function PanelMunicipal({ onVolver }: { onVolver: () => void }) {
       {cabecera}
 
       <div style={titulo}>Mapa de alertas</div>
-      <MapaAlertas perdidas={panel.perdidas_activas} avisos={panel.avisos_recientes} foco={foco} />
+      <MapaAlertas perdidas={panel.perdidas_activas} avisos={panel.avisos_recientes} foco={foco} centro={panel.centro} />
 
       <div style={titulo}>Mascotas perdidas en la comuna</div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 10 }}>

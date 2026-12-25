@@ -63,6 +63,17 @@ where u.id in (select c.user_id from public.clinicas c where c.user_id is not nu
                union select mc.user_id from public.miembros_clinica mc)
 on conflict (user_id) do nothing;
 
+-- 3b) Utilidad usada por el panel municipal y la creación de municipalidades
+--     (minúsculas, sin tildes ni espacios sobrantes; no necesita extensiones)
+create or replace function public.normalizar_texto(t text)
+returns text
+language sql
+immutable
+as $$
+  select translate(lower(trim(coalesce(t, ''))), 'áéíóúüñ', 'aeiouun')
+$$;
+grant execute on function public.normalizar_texto(text) to anon, authenticated, service_role;
+
 -- 4) Permisos: una cuenta desactivada o con contraseña provisoria no opera -----------
 create or replace function public.puede_operar()
 returns boolean
@@ -386,6 +397,9 @@ begin
           jsonb_build_object('user_id', p_user_id, 'email', p_email, 'rol', p_rol));
 end;
 $$;
+
+-- (si más adelante se ejecutó la 09, esta línea evita que queden dos versiones de la función)
+drop function if exists public.gestion_registrar_municipalidad(uuid, text, text, text, uuid, text, double precision, double precision);
 
 create or replace function public.gestion_registrar_municipalidad(p_actor uuid, p_nombre text, p_comuna text, p_region text, p_encargado_id uuid, p_encargado_email text)
 returns jsonb
