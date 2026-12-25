@@ -16,6 +16,22 @@ function json(body: unknown, status = 200) {
   })
 }
 
+// Por ahora VeteControl opera solo en la región del Maule, provincia de Curicó (mantener igual que src/lib/territorio.ts)
+const REGION = 'Maule'
+// Centro aproximado de cada comuna: se usa como centro inicial del mapa de la municipalidad
+const CENTROS_COMUNAS: Record<string, { lat: number; lng: number }> = {
+  'Curicó': { lat: -34.9857, lng: -71.2394 },
+  'Hualañé': { lat: -34.9764, lng: -71.8056 },
+  'Licantén': { lat: -34.9794, lng: -72.0036 },
+  'Molina': { lat: -35.1146, lng: -71.2806 },
+  'Rauco': { lat: -34.9253, lng: -71.3128 },
+  'Romeral': { lat: -34.9658, lng: -71.1203 },
+  'Sagrada Familia': { lat: -34.9833, lng: -71.3667 },
+  'Teno': { lat: -34.8696, lng: -71.1620 },
+  'Vichuquén': { lat: -34.8828, lng: -72.0014 },
+}
+const COMUNAS_PERMITIDAS = Object.keys(CENTROS_COMUNAS)
+
 const MINUSCULAS = 'abcdefghjkmnpqrstuvwxyz'
 const MAYUSCULAS = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
 const NUMEROS = '23456789'
@@ -124,19 +140,10 @@ serve(async (req) => {
       if (!correoValido(email) || !nombre || !comuna || nombre.length > 120 || comuna.length > 80) {
         return json({ error: 'Datos inválidos' }, 400)
       }
+      if (!COMUNAS_PERMITIDAS.includes(comuna)) return json({ error: 'Selecciona una comuna de la lista.' }, 400)
+      if (region !== REGION) return json({ error: `La región debe ser ${REGION}.` }, 400)
 
-      // Centro del mapa (opcional): latitud y longitud juntas
-      const hayLat = body.lat !== undefined && body.lat !== null && String(body.lat).trim() !== ''
-      const hayLng = body.lng !== undefined && body.lng !== null && String(body.lng).trim() !== ''
-      let lat: number | null = null
-      let lng: number | null = null
-      if (hayLat || hayLng) {
-        lat = Number(body.lat)
-        lng = Number(body.lng)
-        if (!hayLat || !hayLng || !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
-          return json({ error: 'Las coordenadas no son válidas (indica latitud y longitud).' }, 400)
-        }
-      }
+      const centro = CENTROS_COMUNAS[comuna]
 
       const { data: esSuper } = await admin.rpc('gestion_es_superadmin', { p_actor: actor })
       if (!esSuper) return json({ error: 'No tienes permiso para hacer esto.' }, 403)
@@ -146,7 +153,7 @@ serve(async (req) => {
 
       const { data: resultado, error: regError } = await admin.rpc('gestion_registrar_municipalidad', {
         p_actor: actor, p_nombre: nombre, p_comuna: comuna, p_region: region,
-        p_encargado_id: nuevo.usuario.id, p_encargado_email: email, p_lat: lat, p_lng: lng,
+        p_encargado_id: nuevo.usuario.id, p_encargado_email: email, p_lat: centro.lat, p_lng: centro.lng,
       })
       if (regError) {
         await admin.auth.admin.deleteUser(nuevo.usuario.id)
@@ -171,6 +178,7 @@ serve(async (req) => {
       if (!['clinica', 'vet_independiente'].includes(tipo) || !['trial', 'inicio', 'pro', 'clinica'].includes(plan)) {
         return json({ error: 'Datos inválidos' }, 400)
       }
+      if (!COMUNAS_PERMITIDAS.includes(comuna)) return json({ error: 'Selecciona una comuna de la lista.' }, 400)
       if (!Number.isInteger(dias) || dias < 1 || dias > 400) {
         return json({ error: 'Los días de suscripción deben estar entre 1 y 400.' }, 400)
       }
