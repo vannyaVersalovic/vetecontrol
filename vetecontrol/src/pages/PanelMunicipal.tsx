@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import MapaAlertas from './MapaAlertas'
+import InvitacionesMunicipal from './InvitacionesMunicipal'
 import type { Foco } from './MapaAlertas'
 
 interface PerdidaActiva {
@@ -276,6 +277,8 @@ export default function PanelMunicipal({ onVolver }: { onVolver: () => void }) {
           <button onClick={() => setFoco({ tipo: 'aviso', indice: i, n: Date.now() })} style={{ ...botonMapa, border: 'none', cursor: 'pointer' }}>📍 En el mapa</button>
         </div>
       ))}
+
+      {panel.config.puede_configurar && <InvitacionesMunicipal municipalidad={panel.municipalidad.nombre} />}
 
       {panel.config.puede_configurar && (
         <div style={{ ...card, marginTop: 20 }}>

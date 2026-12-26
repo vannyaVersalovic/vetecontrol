@@ -7,6 +7,7 @@ import Dashboard from './pages/Dashboard'
 import Sticker from './pages/Sticker'
 import ResetPassword from './pages/ResetPassword'
 import CambiarPasswordInicial from './pages/CambiarPasswordInicial'
+import InvitacionPage from './pages/InvitacionPage'
 
 // Solo se descarga si la persona es superadmin
 const PanelPlataforma = lazy(() => import('./pages/PanelPlataforma'))
@@ -82,6 +83,7 @@ function App() {
         <Route path="/carnet/:slug" element={<Carnet />} />
         <Route path="/s/:codigo" element={<Sticker />} />
         <Route path="/reset-password" element={<ResetPassword />} />
+        <Route path="/invitacion/:token" element={<InvitacionPage user={user} />} />
         <Route path="*" element={<Navigate to="/" />} />
       </Routes>
     </BrowserRouter>

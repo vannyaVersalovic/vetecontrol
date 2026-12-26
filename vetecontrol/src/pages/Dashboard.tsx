@@ -15,6 +15,7 @@ export default function Dashboard({ onPlataforma }: { onPlataforma?: () => void 
   const [stickersList, setStickersList] = useState<any[]>([])
   const [exportando, setExportando] = useState(false)
   const [esAdmin, setEsAdmin] = useState(true)
+  const [adhesiones, setAdhesiones] = useState<any[]>([])
   const vistaInicialAplicada = useRef(false)
   const [avisos, setAvisos] = useState<any[]>([])
   const [filtroAvisos, setFiltroAvisos] = useState<'activos' | 'historial'>('activos')
@@ -340,6 +341,19 @@ export default function Dashboard({ onPlataforma }: { onPlataforma?: () => void 
     setCLogoUrl(clinica?.logo_url || '')
     setNuevaPass(''); setConfirmarPass(''); setErrorPass(''); setExitoPass(false)
     setVista('clinica')
+    if (clinica?.tipo !== 'municipal') cargarAdhesiones()
+  }
+
+  async function cargarAdhesiones() {
+    const { data } = await supabase.rpc('mis_adhesiones')
+    setAdhesiones((data as any[]) || [])
+  }
+
+  async function salirDelPrograma(a: any) {
+    if (!confirm(`¿Salir del programa de ${a.municipalidad}? Dejarán de ver tus alertas de mascotas perdidas de inmediato. Puedes volver cuando te inviten de nuevo.`)) return
+    const { error } = await supabase.rpc('adhesion_salir', { p_clinica_id: a.clinica_id, p_municipalidad_id: a.municipalidad_id })
+    if (error) { alert('No se pudo salir del programa. Intenta de nuevo.'); return }
+    cargarAdhesiones()
   }
 
   function abrirStickers() { setVista('stickers') }
@@ -879,6 +893,23 @@ export default function Dashboard({ onPlataforma }: { onPlataforma?: () => void 
                 <div style={{ borderTop: '1px solid rgba(26,24,20,0.08)', margin: '0 0 24px' }} />
               </>
             )}
+            {esAdmin && clinica?.tipo !== 'municipal' && (
+              <div style={{ marginBottom: 24 }}>
+                <div style={{ fontSize: 14, fontWeight: 500, color: '#1A1814', marginBottom: 8 }}>🤝 Programas municipales</div>
+                {adhesiones.length === 0 ? (
+                  <div style={{ fontSize: 13, color: '#6B6760', lineHeight: 1.5 }}>Tu clínica no participa en ningún programa. Si una municipalidad te invita, recibirás un enlace para revisar qué se comparte y aceptar.</div>
+                ) : adhesiones.map((a: any) => (
+                  <div key={a.municipalidad_id} style={{ background: '#F5F2ED', borderRadius: 12, padding: 14, marginBottom: 8 }}>
+                    <div style={{ fontSize: 14, fontWeight: 500 }}>{a.municipalidad}</div>
+                    <div style={{ fontSize: 12, color: '#6B6760', margin: '4px 0 10px', lineHeight: 1.5 }}>
+                      Participas desde el {new Date(a.consentida_en).toLocaleDateString('es-CL', { dateStyle: 'medium' })}. Solo ven tus mascotas perdidas y sus avisos de ubicación.
+                    </div>
+                    <button onClick={() => salirDelPrograma(a)} style={{ background: '#FDECEA', color: '#C0392B', border: 'none', borderRadius: 8, padding: '8px 14px', fontSize: 12, cursor: 'pointer' }}>Salir del programa</button>
+                  </div>
+                ))}
+              </div>
+            )}
+
             <div style={{ fontSize: 14, fontWeight: 500, color: '#1A1814', marginBottom: 16 }}>🔒 Cambiar contraseña</div>
             <form onSubmit={cambiarPassword}>
               <div style={fld}><label style={lbl}>Nueva contraseña</label><input type="password" style={inp} value={nuevaPass} onChange={e => setNuevaPass(e.target.value)} placeholder="Mínimo 8 caracteres" required /></div>

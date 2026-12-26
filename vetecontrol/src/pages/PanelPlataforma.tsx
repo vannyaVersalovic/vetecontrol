@@ -37,6 +37,15 @@ interface EntradaAuditoria {
   actor_email: string | null
 }
 
+interface FilaAdhesion {
+  clinica: string
+  municipalidad: string
+  consentida_en: string
+  consentida_por_email: string | null
+  revocada_en: string | null
+  purgar_en: string | null
+}
+
 interface Credenciales {
   email: string
   password: string
@@ -67,6 +76,12 @@ const ACCIONES: Record<string, string> = {
   resetear_password: 'Dio una contraseña provisoria nueva',
   cambio_password_inicial: 'Cambió su contraseña inicial',
   config_privacidad_municipal: 'Cambió las opciones de privacidad',
+  crear_invitacion: 'Invitó a una clínica',
+  reenviar_invitacion: 'Reenvió una invitación',
+  cancelar_invitacion: 'Canceló una invitación',
+  aceptar_invitacion: 'Una clínica aceptó participar',
+  rechazar_invitacion: 'Una clínica rechazó la invitación',
+  revocar_adhesion: 'Una clínica salió del programa',
 }
 
 function fmt(f?: string | null) {
@@ -79,9 +94,10 @@ function rolTexto(org: Organizacion, u: Usuario) {
 }
 
 export default function PanelPlataforma({ onIrAClinica }: { onIrAClinica?: () => void }) {
-  const [pestana, setPestana] = useState<'organizaciones' | 'auditoria'>('organizaciones')
+  const [pestana, setPestana] = useState<'organizaciones' | 'adhesiones' | 'auditoria'>('organizaciones')
   const [orgs, setOrgs] = useState<Organizacion[]>([])
   const [auditoria, setAuditoria] = useState<EntradaAuditoria[]>([])
+  const [adhesiones, setAdhesiones] = useState<FilaAdhesion[]>([])
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState('')
   const [mensaje, setMensaje] = useState('')
@@ -130,6 +146,11 @@ export default function PanelPlataforma({ onIrAClinica }: { onIrAClinica?: () =>
     if (!error && data) setAuditoria(data as EntradaAuditoria[])
   }
 
+  async function cargarAdhesiones() {
+    const { data, error } = await supabase.rpc('plataforma_adhesiones')
+    if (!error && data) setAdhesiones(data as FilaAdhesion[])
+  }
+
   async function cargarUsuarios(orgId: string) {
     const { data, error } = await supabase.rpc('plataforma_usuarios', { p_clinica_id: orgId })
     if (error) { setError('No se pudieron cargar los usuarios.'); return }
@@ -138,6 +159,7 @@ export default function PanelPlataforma({ onIrAClinica }: { onIrAClinica?: () =>
 
   useEffect(() => { cargarOrgs() }, [])
   useEffect(() => { if (pestana === 'auditoria') cargarAuditoria() }, [pestana])
+  useEffect(() => { if (pestana === 'adhesiones') cargarAdhesiones() }, [pestana])
 
   async function alternarUsuarios(org: Organizacion) {
     if (abierta === org.id) { setAbierta(null); return }
@@ -253,6 +275,7 @@ export default function PanelPlataforma({ onIrAClinica }: { onIrAClinica?: () =>
       <div style={{ maxWidth: 720, margin: '0 auto', padding: '16px 16px 60px' }}>
         <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
           <button onClick={() => setPestana('organizaciones')} style={chip(pestana === 'organizaciones')}>Organizaciones</button>
+          <button onClick={() => setPestana('adhesiones')} style={chip(pestana === 'adhesiones')}>Adhesiones</button>
           <button onClick={() => setPestana('auditoria')} style={chip(pestana === 'auditoria')}>Auditoría</button>
         </div>
 
@@ -364,6 +387,27 @@ export default function PanelPlataforma({ onIrAClinica }: { onIrAClinica?: () =>
                     ))}
                   </div>
                 )}
+              </div>
+            ))}
+          </>
+        )}
+
+        {pestana === 'adhesiones' && (
+          <>
+            <div style={{ fontSize: 12, color: '#6B6760', lineHeight: 1.5, marginBottom: 10 }}>
+              Clínicas que aceptaron participar en un programa municipal. Cuando una sale, sus datos se conservan 30 días y luego se borran solos.
+            </div>
+            {adhesiones.length === 0 && <div style={{ ...card, textAlign: 'center', color: '#6B6760', fontSize: 14 }}>Todavía no hay adhesiones.</div>}
+            {adhesiones.map((a, i) => (
+              <div key={i} style={{ ...card, padding: 12 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <div style={{ fontSize: 14, fontWeight: 500, flex: 1 }}>{a.clinica} → {a.municipalidad}</div>
+                  <span style={{ background: a.revocada_en ? '#F5F2ED' : '#E8F5F0', color: a.revocada_en ? '#6B6760' : '#0F6E56', borderRadius: 100, padding: '2px 10px', fontSize: 11, fontWeight: 700 }}>{a.revocada_en ? 'Salió' : 'Vigente'}</span>
+                </div>
+                <div style={{ fontSize: 12, color: '#6B6760', marginTop: 4, lineHeight: 1.5 }}>
+                  Aceptó el {fmt(a.consentida_en)}{a.consentida_por_email ? ` (${a.consentida_por_email})` : ''}
+                  {a.revocada_en ? ` · salió el ${fmt(a.revocada_en)} · se borra el ${fmt(a.purgar_en)}` : ''}
+                </div>
               </div>
             ))}
           </>
